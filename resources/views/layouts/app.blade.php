@@ -24,6 +24,7 @@
             @if(auth()->user()->canAccessBilling())
             | <a href="{{ route('students.index', ['reset' => 1]) }}">Browse all ALs</a>
             | <button type="button" data-open="find-dialog">Find a List of ALs</button>
+            | <button type="button" data-open="find-invoices-dialog">Find ALs by Invoice</button>
             | <a href="{{ route('students.create') }}">Create an AL</a>
             | <a href="{{ route('workspace.index') }}">Brief Records View</a>
             @if(auth()->user()->canManagePaymentPlans())
@@ -57,6 +58,22 @@
     <h2>Find all records with...</h2>
     @include('students.search', ['filters' => session('billing_search', [])])
     <button type="button" data-close-dialog>Close</button>
+</dialog>
+<dialog id="find-invoices-dialog">
+    <h2>Find learners by invoice</h2>
+    <p>All matching learners, including archived learners, are included. Enter one or more criteria; they must match the same invoice.</p>
+    <form method="get" action="{{ route('students.index') }}">
+        <input type="hidden" name="invoice_search" value="1">
+        <label>Invoice number <input name="invoice_number" type="number" min="1"></label>
+        <label>Sent from <input name="invoice_sent_from" type="date"></label>
+        <label>Sent through <input name="invoice_sent_to" type="date"></label>
+        <label>Due from <input name="invoice_due_from" type="date"></label>
+        <label>Due through <input name="invoice_due_to" type="date"></label>
+        <label>Minimum amount <input name="invoice_amount_min" inputmode="decimal"></label>
+        <label>Maximum amount <input name="invoice_amount_max" inputmode="decimal"></label>
+        <button>Search</button>
+        <button type="button" data-close-dialog>Close</button>
+    </form>
 </dialog>
 @endif
 <main>

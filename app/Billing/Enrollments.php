@@ -22,8 +22,8 @@ final class Enrollments
         if (! $student->program?->staged) {
             return;
         }
-        if (! $student->start_date || $student->start_date->toDateString() > today()->toDateString()) {
-            throw ValidationException::withMessages(['start_date' => 'A staged enrollment needs a start date no later than today.']);
+        if (! $student->start_date) {
+            throw ValidationException::withMessages(['start_date' => 'A staged enrollment needs a start date.']);
         }
         $original = $student->getAttributes();
         self::start($student, ['program_id' => $student->program_id,

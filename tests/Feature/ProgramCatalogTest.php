@@ -168,8 +168,6 @@ class ProgramCatalogTest extends TestCase
         $this->assertDatabaseCount('invoices', 0);
         $this->get('/detail/'.$student->id)->assertOk()->assertSee('EC online');
         $this->post('/students', ['program_id' => $first->id])->assertSessionHasErrors('start_date');
-        $this->post('/students', ['program_id' => $first->id, 'start_date' => '2027-01-01'])
-            ->assertSessionHasErrors('start_date');
         $first->servicedays = null;
         $first->save();
         $this->post('/students', ['program_id' => $first->id, 'start_date' => '2026-01-01'])
@@ -179,6 +177,16 @@ class ProgramCatalogTest extends TestCase
         $this->assertDatabaseCount('student_stage_enrollments', 1);
         $whole = $this->learner($certificate);
         $this->assertNull($whole->current_enrollment_id);
+    }
+
+    public function test_new_staged_learner_may_start_in_the_future(): void
+    {
+        [, $first] = $this->chain();
+        $this->post('/students', ['program_id' => $first->id, 'start_date' => '2028-01-01'])
+            ->assertSessionHasNoErrors()->assertRedirect();
+        $student = Student::firstOrFail();
+        $this->assertSame('2028-01-01', $student->start_date->toDateString());
+        $this->assertSame('2028-01-01', $student->currentEnrollment->stages->sole()->started_on->toDateString());
     }
 
     public function test_staff_advance_explicitly_and_stage_catalog_edits_do_not_rewrite_agreed_history(): void

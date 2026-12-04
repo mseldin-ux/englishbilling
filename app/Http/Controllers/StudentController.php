@@ -27,6 +27,11 @@ class StudentController extends Controller
         } elseif ($request->hasAny(array_diff(array_keys(StudentSearch::rules()), ['page']))) {
             $filters = $request->validate(StudentSearch::rules());
             unset($filters['page']);
+            if (! empty($filters['invoice_search'])) {
+                $filters = array_intersect_key($filters, array_flip(['invoice_search', 'invoice_number',
+                    'invoice_sent_from', 'invoice_sent_to', 'invoice_due_from', 'invoice_due_to',
+                    'invoice_amount_min', 'invoice_amount_max']));
+            }
             $request->session()->put('billing_search', $filters);
         }
         $filters = $request->session()->get('billing_search', []);

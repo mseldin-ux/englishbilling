@@ -32,19 +32,21 @@
             </label>
         </fieldset>
         @if($creating)
+            <label><input type="checkbox" name="open_invoice" value="1" checked> Open the new invoice in a new tab</label>
             <label><input type="checkbox" name="email_invoice" value="1"> Email the stored invoice PDF after creating it</label>
             <div data-invoice-email-fields hidden>
                 <input type="hidden" name="email_previewed" value="1">
                 <input type="hidden" name="email_is_html" value="0">
                 <p>From: <span data-email-from>{{ auth()->user()->email ?: 'No email in your user profile' }}</span><br>
-                    To: <span data-email-to>{{ $student->emailaddr ?: 'No learner email recorded' }}</span></p>
+                    To: <span data-email-to>{{ ($student->sponsored ? $student->sponsor_email : $student->emailaddr) ?: 'No recipient email recorded' }}</span><br>
+                    Bcc: financeteam@cgms.edu</p>
                 <label>Subject <input name="email_subject" maxlength="255"></label>
                 <label>Message <textarea name="email_message" rows="6" maxlength="20000"></textarea></label>
                 <p class="hint" data-email-format></p>
                 <button type="button" data-refresh-email-preview>Refresh from template</button>
                 <p class="hint">This is an editable preview of the <a href="{{ route('templates.edit', \App\Billing\InvoiceEmail::KEY) }}" target="_blank" rel="noopener">invoice email template</a>.
                     Only {invoice_id} waits until the invoice is saved. If you change invoice details after preparing the preview, refresh from the template or update the message yourself.</p>
-                <p class="hint">Uses the learner's saved email addresses, separated by commas. Save any contact changes first. Only the send date is recorded; later bounces are handled through the sender's mailbox.</p>
+                <p class="hint">Uses the saved sponsor email for sponsored learners; otherwise uses the saved learner email. Separate multiple addresses with commas. Only the send date is recorded; later bounces are handled through the sender's mailbox.</p>
             </div>
         @endif
         <p class="hint">{{ $creating ? 'Saving creates the invoice and its PDF together. Rendering errors will leave no partial invoice.' : 'Edits retain the stored PDF. HTML and Current PDF reflect the latest values; Stored PDF is unchanged.' }}</p>
@@ -62,7 +64,8 @@
                 <input type="hidden" name="email_previewed" value="1">
                 <input type="hidden" name="email_is_html" value="0">
                 <p>From: <span data-email-from>{{ auth()->user()->email ?: 'No email in your user profile' }}</span><br>
-                    To: <span data-email-to>{{ $student->emailaddr ?: 'No learner email recorded' }}</span></p>
+                    To: <span data-email-to>{{ ($student->sponsored ? $student->sponsor_email : $student->emailaddr) ?: 'No recipient email recorded' }}</span><br>
+                    Bcc: financeteam@cgms.edu</p>
                 <label>Subject <input name="email_subject" maxlength="255" required></label>
                 <label>Message <textarea name="email_message" rows="6" maxlength="20000" required></textarea></label>
                 <p class="hint" data-email-format></p>

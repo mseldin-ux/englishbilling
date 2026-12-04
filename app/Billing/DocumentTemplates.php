@@ -79,7 +79,7 @@ final class DocumentTemplates
             'title' => $data['title'],
             'document_info_heading' => $invoice ? 'Invoice Info' : 'Statement Info',
             'document_info' => $invoice
-                ? $invoice->id.'-'.$student->last_name.'-'.$date->format('n-j-Y')
+                ? $invoice->identifier($student)
                 : 'Account information believed to be accurate as of '.$date->format('n/j/Y'),
             'invoice_id' => $invoice?->id, 'invoice_reference' => $data['reference'],
             'invoice_batch' => $invoice?->batchid, 'payment_method' => $student->pmt_type,

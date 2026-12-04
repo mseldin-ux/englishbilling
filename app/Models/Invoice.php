@@ -8,11 +8,21 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Invoice extends BillingModel
 {
     public const METADATA_COLUMNS = ['id', 'student_id', 'datesent', 'nextdate', 'amount', 'notes',
-        'invoicereference', 'batchid', 'user_sent', 'urgent_message', 'enrollment_id', 'stage_enrollment_id', 'emailed_at'];
+        'invoicereference', 'batchid', 'user_sent', 'urgent_message', 'enrollment_id', 'stage_enrollment_id', 'emailed_at', 'pdf_name'];
 
     protected $table = 'invoices';
 
     protected $hidden = ['invoice_file'];
+
+    public function identifier(Student $student): string
+    {
+        return $this->id.'-'.$student->id.($student->sponsored ? '-SS' : '');
+    }
+
+    public function storedPdfName(): string
+    {
+        return $this->pdf_name ?? 'invoice-'.$this->id.'.pdf';
+    }
 
     protected function casts(): array
     {

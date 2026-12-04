@@ -10,6 +10,7 @@ use App\Billing\Ledger;
 use App\Billing\PdfRenderer;
 use App\Billing\RecordVersion;
 use App\Billing\StageBillingAllocations;
+use App\Billing\StudentEdits;
 use App\Mail\TemplatedMail;
 use App\Models\Invoice;
 use App\Models\LeaveOfAbsence;
@@ -97,6 +98,7 @@ class BillingRecordController extends Controller
             }
             if ($kind === 'invoices') {
                 $record->invoice_file = app(PdfRenderer::class)->render(BillingDocument::data($locked, $record));
+                $record->pdf_name = $record->identifier($locked).'.pdf';
                 $record->save();
             }
             if ($kind === 'transactions') {
@@ -109,6 +111,7 @@ class BillingRecordController extends Controller
         if ($kind === 'invoices' && $request->expectsJson()) {
             return response()->json(['message' => 'Invoice '.$created->id.' created.',
                 'invoice_id' => $created->id,
+                'html_url' => route('invoices.html', [$student, $created->id]),
                 'email_url' => route('invoices.email', [$student, $created->id])]);
         }
 
@@ -222,7 +225,7 @@ class BillingRecordController extends Controller
 
         return response($record->invoice_file, 200, [
             'Content-Type' => 'application/pdf',
-            'Content-Disposition' => 'inline; filename="invoice-'.$record->id.'.pdf"',
+            'Content-Disposition' => 'inline; filename="'.$record->storedPdfName().'"',
             'Cache-Control' => 'private, no-store',
         ]);
     }
@@ -247,8 +250,24 @@ class BillingRecordController extends Controller
 
         return response()->json(['subject' => $message['subject'], 'text' => $message['text'],
             'source' => $message['source'], 'is_html' => $message['is_html'],
-            'from' => $request->user()->email ?? '', 'to' => $student->emailaddr ?? ''])
+            'from' => $request->user()->email ?? '', 'to' => ($student->sponsored ? $student->sponsor_email : $student->emailaddr) ?? '',
+            'sponsor_missing' => (bool) $student->sponsored && ! trim($student->sponsor_email ?? '', " \t\n\r\0\x0B,")])
             ->header('Cache-Control', 'private, no-store');
+    }
+
+    public function sponsorEmail(Request $request, Student $student)
+    {
+        $data = $request->validate([
+            'version' => ['required', 'string'],
+            'sponsor_email' => ['required', 'string', 'max:128', 'regex:/[^,\s]/'],
+        ]);
+        if (! $student->sponsored) {
+            throw ValidationException::withMessages(['sponsor_email' => 'The saved learner record is not marked sponsored.']);
+        }
+        $updated = StudentEdits::update($student, ['sponsor_email' => $data['sponsor_email']], $data['version']);
+
+        return response()->json(['message' => 'Sponsor email saved.', 'version' => RecordVersion::of($updated),
+            'sponsor_email' => $updated->sponsor_email]);
     }
 
     public function email(Request $request, Student $student, int $invoice)
@@ -261,11 +280,13 @@ class BillingRecordController extends Controller
         ]);
         $record = Invoice::where('student_id', $student->id)->findOrFail($invoice);
         $sender = $request->user();
-        $recipients = array_values(array_filter(array_map('trim', explode(',', $student->emailaddr ?? '')),
+        $recipients = array_values(array_filter(array_map('trim', explode(',', ($student->sponsored ? $student->sponsor_email : $student->emailaddr) ?? '')),
             fn (string $address) => $address !== ''));
         if (! $sender->email || $recipients === []) {
             throw ValidationException::withMessages([
-                'email' => 'An email address is needed in your user profile and the learner record. The invoice remains saved.',
+                'email' => $student->sponsored && $recipients === []
+                    ? 'A sponsor email address is required. Set it in the learner record before sending. The invoice remains saved.'
+                    : 'An email address is needed in your user profile and the learner record. The invoice remains saved.',
             ]);
         }
         if ($record->invoice_file === null || $record->invoice_file === '') {
@@ -290,8 +311,8 @@ class BillingRecordController extends Controller
         }
 
         $mail = (new TemplatedMail($message['subject'], $message['text'], $message['html'], [
-            ['name' => 'invoice-'.$record->id.'.pdf', 'data' => $record->invoice_file],
-        ]))->from($sender->email, $sender->name)->replyTo($sender->email, $sender->name);
+            ['name' => $record->storedPdfName(), 'data' => $record->invoice_file],
+        ]))->from($sender->email, $sender->name)->replyTo($sender->email, $sender->name)->bcc('financeteam@cgms.edu');
         try {
             $sent = Mail::to($recipients)->send($mail);
         } catch (TransportExceptionInterface|RfcComplianceException $exception) {

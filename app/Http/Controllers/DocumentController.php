@@ -16,7 +16,7 @@ class DocumentController extends Controller
     {
         $data = $this->snapshot($student, $invoice);
 
-        return $this->respond($request, $data, 'invoice-'.$invoice, $renderer);
+        return $this->respond($request, $data, $data['invoice']->identifier($data['student']), $renderer);
     }
 
     public function statement(Request $request, Student $student, PdfRenderer $renderer)

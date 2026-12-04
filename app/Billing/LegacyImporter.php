@@ -73,7 +73,8 @@ final class LegacyImporter
                         throw new RuntimeException('Student editing locks exist; end editing sessions before refreshing.');
                     }
                     $this->resetEnrollments();
-                    $this->target->table('invoices')->whereNotNull('emailed_at')->update(['emailed_at' => null]);
+                    $this->target->table('invoices')->whereNotNull('emailed_at')->orWhereNotNull('pdf_name')
+                        ->update(['emailed_at' => null, 'pdf_name' => null]);
                     $progress?->__invoke('Reset test enrollment history and billing attribution.');
                     foreach ($columns as $table => $fields) {
                         $this->rows($this->source, $table, $fields, function (array $rows) use ($table, $fields) {

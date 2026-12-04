@@ -124,7 +124,7 @@ class BillingDocumentTest extends TestCase
         $this->assertStringContainsString('%%EOF', $new->invoice_file);
         $pdf = $this->get($this->invoiceUrl('current-pdf'))->assertOk()
             ->assertHeader('Content-Type', 'application/pdf')
-            ->assertHeader('Content-Disposition', 'attachment; filename="invoice-'.$this->invoice->id.'.pdf"');
+            ->assertHeader('Content-Disposition', 'attachment; filename="'.$this->invoice->id.'-'.$this->student->id.'.pdf"');
         $this->assertStringStartsWith('%PDF-', $pdf->getContent());
         $this->assertStringContainsString('/Subtype /Image', $pdf->getContent());
         $this->assertSame('%PDF-old-original', $this->invoice->fresh()->invoice_file);
@@ -145,7 +145,7 @@ class BillingDocumentTest extends TestCase
         Mail::assertNothingSent();
     }
 
-    public function test_invoice_email_uses_profile_sender_all_comma_delimited_learner_addresses_and_exact_stored_pdf(): void
+    public function test_sponsored_invoice_email_uses_sponsor_and_bcc_and_exact_stored_pdf(): void
     {
         Mail::fake();
         $sender = auth()->user();
@@ -169,12 +169,13 @@ class BillingDocumentTest extends TestCase
         Mail::assertSent(TemplatedMail::class, function (TemplatedMail $mail) use ($invoice, $message) {
             $this->assertSame([['name' => 'Billing Staff', 'address' => 'staff@example.test']], $mail->from);
             $this->assertTrue($mail->hasReplyTo('staff@example.test'));
-            $this->assertTrue($mail->hasTo('first@example.test'));
-            $this->assertTrue($mail->hasTo('second@example.test'));
-            $this->assertCount(2, $mail->to);
+            $this->assertTrue($mail->hasTo('sponsor@example.test'));
+            $this->assertFalse($mail->hasTo('first@example.test'));
+            $this->assertTrue($mail->hasBcc('financeteam@cgms.edu'));
+            $this->assertCount(1, $mail->to);
             $this->assertSame($message, $mail->textBody);
             $this->assertStringContainsString('&lt;Learner&gt;', $mail->htmlBody);
-            $mail->assertHasAttachedData("%PDF-new\0\xff", 'invoice-'.$invoice->id.'.pdf', ['mime' => 'application/pdf']);
+            $mail->assertHasAttachedData("%PDF-new\0\xff", $invoice->id.'-'.$this->student->id.'-SS.pdf', ['mime' => 'application/pdf']);
 
             return true;
         });
@@ -182,6 +183,50 @@ class BillingDocumentTest extends TestCase
         $this->assertTrue($invoice->fresh()->emailed_at->equalTo(now()));
         $this->assertSame($version, RecordVersion::of($invoice->fresh()));
         $this->assertDatabaseCount('invoices', 2);
+    }
+
+    public function test_sponsored_invoice_name_and_saved_pdf_name_are_consistent_and_stable(): void
+    {
+        $this->student->forceFill(['sponsored' => true, 'stid' => 'other-id'])->save();
+        $created = $this->postJson("/students/{$this->student->id}/invoices", [
+            'nextdate' => '2026-12-01', 'amount' => '42.00', 'invoicereference' => 'Sample',
+        ])->assertOk();
+        $invoice = Invoice::findOrFail($created->json('invoice_id'));
+        $name = $invoice->id.'-'.$this->student->id.'-SS';
+        $this->get($created->json('html_url'))->assertOk()->assertSee($name);
+        $this->get("/students/{$this->student->id}/invoices/{$invoice->id}/current-pdf")
+            ->assertHeader('Content-Disposition', 'attachment; filename="'.$name.'.pdf"');
+        $this->student->forceFill(['sponsored' => false])->save();
+        $this->get("/students/{$this->student->id}/invoices/{$invoice->id}/pdf")
+            ->assertHeader('Content-Disposition', 'inline; filename="'.$name.'.pdf"');
+        $this->assertSame('%PDF-old-original', $this->invoice->fresh()->invoice_file);
+        $this->get($this->invoiceUrl('pdf'))->assertHeader('Content-Disposition', 'inline; filename="invoice-'.$this->invoice->id.'.pdf"');
+    }
+
+    public function test_missing_sponsor_email_can_be_saved_without_saving_other_learner_changes(): void
+    {
+        Mail::fake();
+        $this->student->forceFill(['sponsored' => true, 'sponsor_email' => null])->save();
+        $this->postJson("/students/{$this->student->id}/invoices/email-preview", ['invoice_id' => $this->invoice->id])
+            ->assertOk()->assertJsonPath('sponsor_missing', true)->assertJsonPath('to', '');
+        $this->postJson($this->invoiceUrl('email'), ['email_message' => 'Invoice'])
+            ->assertUnprocessable()->assertJsonValidationErrors('email');
+        Mail::assertNothingSent();
+        $this->patchJson("/students/{$this->student->id}/sponsor-email", [
+            'version' => 'stale', 'sponsor_email' => 'sponsor@example.test',
+        ])->assertUnprocessable()->assertJsonValidationErrors('version');
+        $this->patchJson("/students/{$this->student->id}/sponsor-email", [
+            'version' => RecordVersion::of($this->student->fresh()), 'sponsor_email' => 'sponsor@example.test',
+            'first_name' => 'Not saved',
+        ])->assertOk();
+        $this->assertSame('Test', $this->student->fresh()->first_name);
+        $this->postJson($this->invoiceUrl('email'), ['email_message' => 'Invoice'])->assertOk();
+        Mail::assertSent(TemplatedMail::class, fn (TemplatedMail $mail) => $mail->hasTo('sponsor@example.test')
+            && $mail->hasBcc('financeteam@cgms.edu'));
+        $this->withHeader('X-Student-Lock', 'wrong')->patchJson("/students/{$this->student->id}/sponsor-email", [
+            'version' => RecordVersion::of($this->student->fresh()), 'sponsor_email' => 'other@example.test',
+        ])->assertStatus(423);
+        $this->assertSame('sponsor@example.test', $this->student->fresh()->sponsor_email);
     }
 
     public function test_mail_builds_real_mime_outside_the_retried_request_transaction(): void

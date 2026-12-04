@@ -92,11 +92,16 @@
             form.querySelector('[data-email-format]').textContent = preview.is_html
                 ? 'Message uses HTML source; edit tags and links directly.' : 'Message uses plain text.';
             form.querySelector('[data-email-from]').textContent = preview.from || 'No email in your user profile';
-            form.querySelector('[data-email-to]').textContent = preview.to || 'No learner email recorded';
+            form.querySelector('[data-email-to]').textContent = preview.to || 'No recipient email recorded';
             form.dataset.emailPreviewReady = '1';
             delete form.dataset.emailEdited;
             delete form.dataset.emailPreviewStale;
             status(form, 'Email preview ready. You can edit the subject and message.');
+            if (preview.sponsor_missing) {
+                const dialog = document.getElementById('sponsor-email-dialog');
+                dialog.querySelector('[name="sponsor_email"]').value = document.getElementById('student-form').elements.sponsor_email.value;
+                dialog.showModal();
+            }
         } catch (error) {
             status(form, `Unable to prepare the email preview. ${error.message}`, true);
         } finally {
@@ -265,6 +270,33 @@
 
     document.addEventListener('submit', async event => {
         const form = event.target;
+        if (form.id === 'sponsor-email-form') {
+            event.preventDefault();
+            if (form.dataset.saving) return;
+            const studentForm = document.getElementById('student-form');
+            if (studentForm.dataset.saving) {
+                status(form, 'Wait for the learner record save to finish.', true);
+                return;
+            }
+            const restore = lockControls([...form.elements]);
+            form.dataset.saving = '1';
+            try {
+                const result = await request(form.action, {
+                    version: studentForm.elements.version.value, sponsor_email: form.elements.sponsor_email.value,
+                }, 'PATCH');
+                studentForm.elements.version.value = result.version;
+                studentForm.elements.sponsor_email.value = result.sponsor_email;
+                snapshots.get(studentForm).set('sponsor_email', result.sponsor_email);
+                document.querySelectorAll('[data-email-to]').forEach(element => element.textContent = result.sponsor_email);
+                form.closest('dialog').close();
+            } catch (error) {
+                status(form, error.message, true);
+            } finally {
+                delete form.dataset.saving;
+                restore();
+            }
+            return;
+        }
         if (form.dataset.confirm && !confirm(form.dataset.confirm)) {
             event.preventDefault();
             return;
@@ -305,6 +337,7 @@
         let restore = () => {};
         let savedMessage = '';
         let emailing = false;
+        let invoiceTab = null;
         try {
             const old = (form.dataset.oldDates || '').split(',').some(date => date && (Date.now() - new Date(`${date}T00:00:00`).getTime()) > 30 * 86400000);
             if (old && !confirm('This record references events over 30 days old, which may have been reconciled. Really save changes?')) return;
@@ -316,12 +349,29 @@
                 return;
             }
             const data = changedData(form);
+            if (form.id === 'new-invoices' && data.open_invoice === '1' && !form.dataset.invoiceEmailUrl) {
+                invoiceTab = window.open('about:blank', '_blank');
+                if (invoiceTab) invoiceTab.opener = null;
+            }
             restore = lockControls([...form.elements]);
             form.dataset.saving = '1';
             const result = form.dataset.invoiceEmailUrl
                 ? { message: form.dataset.invoiceCreatedMessage }
                 : await request(form.action, data);
             savedMessage = result.message;
+            if (result.html_url && data.open_invoice === '1') {
+                if (invoiceTab) {
+                    invoiceTab.location.href = result.html_url;
+                } else {
+                    const section = document.getElementById('invoices');
+                    const link = document.createElement('a');
+                    link.href = result.html_url;
+                    link.target = '_blank';
+                    link.rel = 'noopener';
+                    link.textContent = 'Open the new invoice (your browser blocked the new tab)';
+                    section.insertBefore(link, section.querySelector('.section-content'));
+                }
+            }
             if (form.id === 'new-invoices' && (data.email_invoice === '1' || form.dataset.invoiceEmailUrl)) {
                 form.dataset.invoiceEmailUrl ||= result.email_url;
                 form.dataset.invoiceCreatedMessage ||= result.message;
@@ -394,6 +444,7 @@
                 }
             }
         } catch (error) {
+            if (invoiceTab && !savedMessage) invoiceTab.close();
             const text = savedMessage
                 ? `${savedMessage} ${emailing ? 'Email not confirmed. Retry email only, or close and use Edit Invoice to email the saved PDF later.' : 'Display refresh failed. Reload the section.'} ${error.message}`
                 : error.message;
@@ -443,6 +494,21 @@
             try {
                 const section = document.getElementById('invoices');
                 if (!document.getElementById('new-invoices') && !await loadSection(section)) return;
+                const form = document.getElementById('new-invoices');
+                if (form.classList.contains('dirty')) {
+                    document.getElementById('new-invoice-dialog').showModal();
+                    return;
+                }
+                const studentForm = document.getElementById('student-form');
+                for (const [invoiceField, studentField] of Object.entries({
+                    amount: 'payment_amount_due', nextdate: 'next_due_date',
+                    invoicereference: 'invoicenumber', notes: 'invoice_notes',
+                })) {
+                    form.elements[invoiceField].value = studentForm.elements[studentField].value;
+                }
+                if (studentForm.classList.contains('dirty')) {
+                    status(form, 'Invoice defaults include current learner form values. Save the learner record separately.');
+                }
                 document.getElementById('new-invoice-dialog').showModal();
             } catch (error) {
                 document.querySelector('#invoices .section-status').textContent = error.message;
@@ -514,6 +580,12 @@
     });
 
     document.addEventListener('keydown', event => {
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'i' && document.getElementById('find-invoices-dialog')) {
+            event.preventDefault();
+            const dialog = document.getElementById('find-invoices-dialog');
+            if (!dialog.open) dialog.showModal();
+            return;
+        }
         if (!document.getElementById('student-detail') || !event.ctrlKey) return;
         const key = event.key.toLowerCase();
         const link = { p: 'previous-record', n: 'next-record', l: 'list-records' }[key];

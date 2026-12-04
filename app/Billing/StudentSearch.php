@@ -4,6 +4,8 @@ namespace App\Billing;
 
 use App\Models\Student;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Fluent;
+use Illuminate\Validation\Rule;
 
 final class StudentSearch
 {
@@ -14,6 +16,15 @@ final class StudentSearch
     {
         return [
             'query' => ['nullable', 'string', 'max:255'],
+            'invoice_search' => ['sometimes', 'boolean'],
+            'invoice_number' => ['nullable', 'integer', 'min:1'],
+            'invoice_sent_from' => ['nullable', 'date_format:Y-m-d'],
+            'invoice_sent_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:invoice_sent_from'],
+            'invoice_due_from' => ['nullable', 'date_format:Y-m-d'],
+            'invoice_due_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:invoice_due_from'],
+            'invoice_amount_min' => ['nullable', 'numeric', ...BillingRules::money()],
+            'invoice_amount_max' => ['nullable', 'numeric', ...BillingRules::money(),
+                Rule::when(fn (Fluent $input) => $input->invoice_amount_min !== null && $input->invoice_amount_min !== '', ['gte:invoice_amount_min'])],
             'showall' => ['sometimes', 'boolean'],
             'include_unenrolled' => ['sometimes', 'boolean'],
             'graduation_date' => ['nullable', 'date_format:Y-m-d'],
@@ -37,6 +48,24 @@ final class StudentSearch
     public static function query(array $filters): Builder
     {
         $query = Student::query();
+        if (! empty($filters['invoice_search'])) {
+            return $query->whereHas('invoices', function (Builder $invoices) use ($filters) {
+                if (! empty($filters['invoice_number'])) {
+                    $invoices->where('id', $filters['invoice_number']);
+                }
+                foreach (['invoice_sent_from' => ['datesent', '>='], 'invoice_sent_to' => ['datesent', '<='],
+                    'invoice_due_from' => ['nextdate', '>='], 'invoice_due_to' => ['nextdate', '<=']] as $input => [$field, $operator]) {
+                    if (! empty($filters[$input])) {
+                        $invoices->whereDate($field, $operator, $filters[$input]);
+                    }
+                }
+                foreach (['invoice_amount_min' => '>=', 'invoice_amount_max' => '<='] as $input => $operator) {
+                    if (isset($filters[$input]) && $filters[$input] !== '') {
+                        $invoices->where('amount', $operator, $filters[$input]);
+                    }
+                }
+            });
+        }
         if (empty($filters['include_unenrolled'])) {
             $term = trim((string) ($filters['query'] ?? ''));
             $query->where(function (Builder $q) use ($term) {

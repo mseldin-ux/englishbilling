@@ -50,11 +50,25 @@ cutover.
 After login, start at `/browse`, `/create`, or `/paymentplans`. Learner details
 use `/detail/{id}`. Find, previous/next, and list navigation retain the current
 search. Invoice, LOA, and schedule sections load on demand.
+**Find ALs by Invoice** (Control-I, or Command-I on a Mac) searches exact
+invoice numbers, inclusive sent/due date ranges and amount ranges. All supplied
+criteria must match the same invoice; results list each learner once, including
+archived and non-enrolled learners.
 
 Staff and Billing Staff (No Reports) have these billing features. `/users` and
 `/admin/locks` are restricted to admins. Student balance is computed, not directly editable. New invoice
 links must belong to the learner; the known imported cross-student link can
 remain during unrelated edits.
+
+Admins can permanently delete a learner by primary key under **Utilities**.
+After reviewing the learner, the admin must type the ID and confirm deletion.
+The operation removes associated billing, enrollment, form and grade histories,
+workflow records and uploaded workflow files. A transaction belonging to another
+learner is retained and unlinked if it referenced a deleted invoice; other
+cross-learner dependencies must be corrected first. Active learner/form locks
+and in-progress workflow steps block deletion. If workflow file removal fails,
+Utilities reports the incomplete cleanup and offers a retry. Backups, logs,
+downloaded documents and previously sent emails are not erased.
 
 The balance is the signed ledger sum. Detail-screen fees/paid totals retain
 the Django conventions rather than inventing a common rule for every report.
@@ -94,6 +108,8 @@ so existing missing or inconsistent values must be corrected before saving
 unrelated detail edits. Brief-records saves do not enforce those detail rules.
 New graduations require enrollment. Removing enrollment does not erase an
 existing graduation or prevent changing the checkbox.
+Start dates may be in the future, including for staged enrollments. Existing
+enrollment start dates are corrected through the enrollment history controls.
 
 Leave-of-absence records require a start after the learner's Start Date. An
 end, if supplied, must be strictly after the leave start. Leaves may be
@@ -839,6 +855,10 @@ business inactivity timeout; retaining a session row does not keep it authorized
 
 On the learner detail screen, click **Create New Invoice** to open a floating
 editor. Invoice lists use **Edit Invoice** dialogs instead of a new/edit row.
+The new invoice defaults to the current learner form's payment amount, due date,
+reference and notes, even if unsaved; creating an invoice does not save the
+learner form. A checked-by-default option opens the new HTML invoice in a tab.
+If the browser blocks it, use the displayed invoice link.
 Notes are multiline and resizable; their 255-character limit follows the
 existing schema and is shown explicitly rather than silently truncating text.
 Closing a dialog retains its unsaved draft; saving closes it and refreshes the
@@ -849,6 +869,11 @@ links. HTML/current PDFs use current invoice values and the current ledger.
 Stored PDFs remain byte-for-byte unchanged when invoice metadata is edited.
 Creating an invoice renders and stores its PDF in the same transaction; a
 rendering failure rolls back the invoice.
+Current invoice documents use `invoice-number-learner-record-id`, with `-SS`
+appended for sponsored learners. The current PDF filename matches this ID.
+New stored PDFs and email attachments retain the filename assigned when
+created, even if sponsorship changes. Legacy stored PDFs retain their previous
+generic filenames and contents; current views use the new identifier.
 
 Select **Email the stored invoice PDF after creating it** to include a message.
 The invoice/PDF is committed first, then its exact stored bytes are emailed.
@@ -872,10 +897,12 @@ template, the per-send message is editable HTML source; its plain-text version
 is generated when sent. The template editor still rejects unknown placeholders
 and supports sample previews/reset. Saved invoice metadata may differ from an
 older stored PDF if that metadata was subsequently edited.
-From and Reply-To use the logged-in user's profile email; recipients come from
-the learner's saved `emailaddr` (not the sponsor). Addresses are split on commas
-and trimmed, without application-level address validation. Save contact changes
-before creating an invoice. All recipients are included in To.
+From and Reply-To use the logged-in user's profile email. For sponsored
+learners, new and resent invoice emails go to the saved sponsor email;
+otherwise they go to the saved learner email. If a sponsor email is missing,
+the preview offers a dialog to save it without saving other learner edits.
+Addresses are split on commas and trimmed, without application-level address
+validation. All recipients are included in To; financeteam@cgms.edu is Bcc'd.
 
 **Last emailed** records the latest time the mailer accepted the message, not
 confirmed inbox delivery. There is no bounce/delivery-failure tracking or stored
@@ -889,7 +916,8 @@ profile From address (normally through domain authentication).
 A delivery mailer must be configured; log/array transports and non-delivery
 fallbacks cannot mark an invoice emailed. The array transport is allowed only
 in automated tests. No queue worker is required. Staging refreshes clear these
-local email timestamps together with the replaced billing test data.
+local email timestamps and stored-PDF filenames together with the replaced
+billing test data.
 
 Learner details offer **HTML Statement** and **Statement PDF**, and browse-page
 balances link to the HTML statement. Previews include print/download controls.

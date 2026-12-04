@@ -57,6 +57,9 @@ Route::middleware(['auth', 'user-access', 'staff-session'])->group(function () {
     Route::post('/logout', [SessionController::class, 'destroy'])->name('logout');
     Route::get('/utilities', [UtilitiesController::class, 'index'])->middleware('admin')->name('utilities.index');
     Route::post('/utilities/mail', [UtilitiesController::class, 'testMail'])->middleware(['admin', 'throttle:6,1'])->name('utilities.mail');
+    Route::get('/utilities/delete-learner', [UtilitiesController::class, 'findLearner'])->middleware('admin')->name('utilities.learner.find');
+    Route::delete('/utilities/delete-learner', [UtilitiesController::class, 'deleteLearner'])->middleware('admin')->name('utilities.learner.delete');
+    Route::post('/utilities/delete-learner/cleanup', [UtilitiesController::class, 'cleanupLearnerFiles'])->middleware('admin')->name('utilities.learner.cleanup');
     Route::get('/admin/document-templates', [DocumentTemplateController::class, 'index'])->middleware('admin')->name('document-templates.index');
     Route::get('/admin/document-templates/{key}', [DocumentTemplateController::class, 'edit'])->middleware('admin')->name('document-templates.edit');
     Route::put('/admin/document-templates/{key}', [DocumentTemplateController::class, 'update'])->middleware('admin')->name('document-templates.update');
@@ -140,6 +143,7 @@ Route::middleware(['auth', 'user-access', 'staff-session'])->group(function () {
     Route::post('/balances/recalculate', [StudentController::class, 'recalculate'])->name('balances.recalculate');
     Route::get('/students/{student}/invoices/{invoice}/pdf', [BillingRecordController::class, 'pdf'])->name('invoices.pdf');
     Route::post('/students/{student}/invoices/email-preview', [BillingRecordController::class, 'emailPreview'])->middleware('student-lock')->name('invoices.email-preview');
+    Route::patch('/students/{student}/sponsor-email', [BillingRecordController::class, 'sponsorEmail'])->middleware('student-lock')->name('invoices.sponsor-email');
     Route::post('/students/{student}/invoices/{invoice}/email', [BillingRecordController::class, 'email'])->middleware(['student-lock', 'throttle:6,1'])->name('invoices.email');
     Route::get('/students/{student}/invoices/{invoice}/html', [DocumentController::class, 'invoice'])->name('invoices.html');
     Route::get('/students/{student}/invoices/{invoice}/current-pdf', [DocumentController::class, 'invoice'])->name('invoices.current-pdf');

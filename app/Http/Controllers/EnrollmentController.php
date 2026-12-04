@@ -16,7 +16,7 @@ class EnrollmentController extends Controller
     {
         $data = $request->validate([
             'version' => ['required', 'string'], 'action' => ['required', 'in:program,stage,complete,graduate,correct,reopen,resume,undo,cancel'],
-            'started_on' => ['required_if:action,program,stage', 'nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'started_on' => ['required_if:action,program,stage', 'nullable', 'date_format:Y-m-d'],
             'effective_on' => ['required_if:action,complete,graduate,cancel,resume', 'nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
             'program_id' => ['required_if:action,program', 'nullable', 'integer', 'exists:programs,id'],
             'mode' => ['nullable', 'in:whole,staged'],

@@ -32,6 +32,15 @@ class EnrollmentTest extends TestCase
 
     private Program $program;
 
+    public function test_future_start_is_accepted_for_program_enrollment(): void
+    {
+        $this->obtainEditingLock($this->student);
+        $this->action(['action' => 'program', 'program_id' => $this->program->id,
+            'mode' => 'staged', 'stage' => 1, 'started_on' => '2027-01-15'])->assertSessionHasNoErrors();
+        $this->assertSame('2027-01-15', $this->student->fresh()->start_date->format('Y-m-d'));
+        $this->assertSame('2027-01-15', $this->student->fresh()->currentEnrollment->stages->first()->started_on->format('Y-m-d'));
+    }
+
     protected function setUp(): void
     {
         parent::setUp();

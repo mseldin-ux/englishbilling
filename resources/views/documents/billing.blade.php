@@ -30,7 +30,7 @@
     <div class="box">
         <h3>{{ $invoice ? 'Invoice Info' : 'Statement Info' }}</h3>
         @if($invoice)
-            {{ $invoice->id }}-{{ $student->last_name }}-{{ $generatedAt->format('n-j-Y') }}
+            {{ $invoice->identifier($student) }}
         @else
             Account information believed to be accurate as of {{ $generatedAt->format('n/j/Y') }}
         @endif

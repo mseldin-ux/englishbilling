@@ -2,6 +2,16 @@
 @section('content')
 <div class="form-page">
     <h2>Utilities</h2>
+    <h3>Delete an Adult Learner</h3>
+    <p>Permanent maintenance action: removes the learner and associated billing, enrollment, form, grade and workflow records. Backups and emails already sent are not changed.</p>
+    <form method="get" action="{{ route('utilities.learner.find') }}">
+        <label>Learner record primary key ID <input type="number" name="student_id" min="1" required></label>
+        <button>Find learner to delete</button>
+    </form>
+    @if($pendingCleanup)
+        <p role="alert">{{ $pendingCleanup }} workflow file cleanup task(s) remain. Check private storage permissions and retry.</p>
+        <form method="post" action="{{ route('utilities.learner.cleanup') }}">@csrf <button>Retry file cleanup</button></form>
+    @endif
     <h3>Enrollment settings</h3>
     <p><a href="{{ route('programs.index') }}">Manage programs and stage sequences</a></p>
     <h3>Document templates</h3>

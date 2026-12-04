@@ -156,7 +156,7 @@ class LegacyImportTest extends TestCase
     {
         $this->importer()->run();
         $user = User::factory()->create();
-        DB::table('invoices')->where('id', 30)->update(['emailed_at' => '2026-11-19 12:00:00']);
+        DB::table('invoices')->where('id', 30)->update(['emailed_at' => '2026-11-19 12:00:00', 'pdf_name' => '30-20-SS.pdf']);
         DB::table('students')->where('id', 20)->update([
             'associate' => 'Preserved', 'originalcohort' => 'Original', 'phone2' => '123',
         ]);
@@ -187,6 +187,7 @@ class LegacyImportTest extends TestCase
         }
         $this->assertSame("%PDF-new\0\xff", DB::table('invoices')->where('id', 30)->value('invoice_file'));
         $this->assertNull(DB::table('invoices')->where('id', 30)->value('emailed_at'));
+        $this->assertNull(DB::table('invoices')->where('id', 30)->value('pdf_name'));
         $this->assertDatabaseHas('programs', ['id' => 10, 'program' => 'Local name', 'servicedays' => 600, 'shortname' => 'Local']);
         $this->assertDatabaseHas('programs', ['id' => 99, 'staged' => true, 'certleading' => true,
             'nextprog' => 0, 'certificate_program_id' => 10]);

@@ -41,6 +41,17 @@
     <button>Save All Changes</button>
 </form>
 
+<dialog id="sponsor-email-dialog">
+    <h2>Sponsor email required</h2>
+    <p>This learner is sponsored but has no saved sponsor email. Enter it to save it to the learner record. Other unsaved learner changes will not be saved.</p>
+    <form method="post" action="{{ route('invoices.sponsor-email', $student) }}" id="sponsor-email-form">
+        <label>Sponsor email <input name="sponsor_email" maxlength="128" required></label>
+        <button type="submit">Save sponsor email</button>
+        <button type="button" data-close-dialog>Cancel</button>
+        <span class="form-status" role="status"></span>
+    </form>
+</dialog>
+
 @include('students.enrollments')
 
 @foreach(['loas'=>'Leaves of Absence','transactions'=>'Transactions','invoices'=>'Invoices'] as $kind => $heading)

@@ -1,6 +1,7 @@
 @extends('layouts.app')
 @section('content')
 <h2>{{ number_format($students->total()) }} record(s), page {{ $students->currentPage() }} of {{ $students->lastPage() }}</h2>
+@if(!empty($filters['invoice_search']))<p>Invoice search results include archived and unenrolled learners.</p>@endif
 <form method="get" action="{{ route('students.index') }}" class="inline">
     <label class="inline">Jump to page number <input class="compact" name="page" type="number" min="1" value="{{ $students->currentPage() }}"></label>
     <button>Go</button>

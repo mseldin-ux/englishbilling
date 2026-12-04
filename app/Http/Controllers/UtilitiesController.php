@@ -2,8 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Billing\DeleteLearner;
+use App\Billing\RecordVersion;
+use App\Models\Student;
 use Illuminate\Http\Request;
 use Illuminate\Mail\Message;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
@@ -17,7 +21,45 @@ class UtilitiesController extends Controller
         return view('utilities.index', [
             'mailer' => $mailer,
             'transport' => config("mail.mailers.{$mailer}.transport"),
+            'pendingCleanup' => DB::table('workflow_file_cleanup')->count(),
         ]);
+    }
+
+    public function findLearner(Request $request)
+    {
+        $data = $request->validate(['student_id' => ['required', 'integer', 'min:1']]);
+        $student = Student::findOrFail($data['student_id']);
+
+        return response()->view('utilities.delete-learner', [
+            'student' => $student, 'version' => RecordVersion::of($student),
+        ])->header('Cache-Control', 'private, no-store');
+    }
+
+    public function deleteLearner(Request $request)
+    {
+        $data = $request->validate([
+            'student_id' => ['required', 'integer', 'min:1', 'exists:students,id'],
+            'confirm_id' => ['required', 'same:student_id'],
+            'confirm' => ['accepted'],
+            'version' => ['required', 'string'],
+        ]);
+        $complete = DeleteLearner::delete((int) $data['student_id'], $data['version']);
+        Log::notice('Administrator deleted learner.', ['student_id' => (int) $data['student_id'], 'user_id' => $request->user()->id,
+            'file_cleanup_complete' => $complete]);
+        if (! $complete) {
+            return redirect()->route('utilities.index')->withErrors(['cleanup' => 'The learner records were deleted, but some workflow files could not be removed. Retry file cleanup below.']);
+        }
+
+        return redirect()->route('utilities.index')->with('status', 'Learner '.$data['student_id'].' and associated records were deleted.');
+    }
+
+    public function cleanupLearnerFiles()
+    {
+        if (! DeleteLearner::cleanup()) {
+            return redirect()->route('utilities.index')->withErrors(['cleanup' => 'Some workflow files could not be removed. Check storage permissions and retry.']);
+        }
+
+        return redirect()->route('utilities.index')->with('status', 'Pending workflow file cleanup completed.');
     }
 
     public function testMail(Request $request)

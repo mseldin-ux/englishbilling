@@ -36,7 +36,7 @@ class StaffSession
             }
 
             // External mail must not run inside the automatically retried transaction.
-            return $request->routeIs('invoices.email') ? null : $next($request);
+            return $request->routeIs('invoices.email', 'utilities.learner.delete', 'utilities.learner.cleanup') ? null : $next($request);
         }, 3);
         if ($response === null) {
             $response = $next($request);

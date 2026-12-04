@@ -15,7 +15,7 @@ final class BillingTables
             'programs' => self::PROGRAM_ADDITIONS,
             'students' => [...self::STUDENT_ADDITIONS, ...self::STUDENT_HISTORY, 'current_enrollment_id', 'enrollment_revision', 'hasenrolled'],
             'studenttransactions' => ['enrollment_id', 'stage_enrollment_id', 'recognition'],
-            'invoices' => ['enrollment_id', 'stage_enrollment_id', 'emailed_at'],
+            'invoices' => ['enrollment_id', 'stage_enrollment_id', 'emailed_at', 'pdf_name'],
             'studentpaymentplans' => ['enrollment_id', 'stage_enrollment_id'],
             'anticipatedpayment' => ['enrollment_id', 'stage_enrollment_id'],
             'loas' => ['enrollment_id', 'stage_enrollment_id'],

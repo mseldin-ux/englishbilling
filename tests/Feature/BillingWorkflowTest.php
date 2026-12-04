@@ -19,6 +19,23 @@ class BillingWorkflowTest extends TestCase
 
     private Student $student;
 
+    public function test_invoice_search_includes_archived_and_requires_all_criteria_on_one_invoice(): void
+    {
+        $this->student->forceFill(['archived' => true, 'hasenrolled' => false])->save();
+        $first = $this->record(Invoice::class, ['datesent' => '2026-01-15', 'nextdate' => '2026-02-01', 'amount' => '100.00']);
+        $this->record(Invoice::class, ['datesent' => '2026-03-01', 'nextdate' => '2026-04-01', 'amount' => '200.00']);
+        $this->get('/browse?invoice_search=1&invoice_number='.$first->id)->assertOk()
+            ->assertViewHas('students', fn ($students) => $students->total() === 1 && $students->first()->id === $this->student->id);
+        $this->get('/browse?invoice_search=1&invoice_sent_from=2026-01-15&invoice_sent_to=2026-01-15&invoice_due_from=2026-02-01&invoice_amount_min=100&invoice_amount_max=100')
+            ->assertOk()->assertViewHas('students', fn ($students) => $students->total() === 1);
+        $this->get('/browse?invoice_search=1&invoice_sent_to=2026-01-31&invoice_amount_min=200')
+            ->assertOk()->assertViewHas('students', fn ($students) => $students->total() === 0);
+        $this->get('/browse?invoice_search=1&invoice_amount_max=100')->assertOk()
+            ->assertViewHas('students', fn ($students) => $students->total() === 1);
+        $this->get('/browse?invoice_search=1&invoice_amount_min=100&invoice_amount_max=20')->assertSessionHasErrors('invoice_amount_max');
+        $this->get('/browse?reset=1')->assertOk()->assertViewHas('students', fn ($students) => $students->total() === 0);
+    }
+
     protected function setUp(): void
     {
         parent::setUp();
