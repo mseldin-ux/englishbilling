@@ -3,7 +3,6 @@
 namespace App\Billing;
 
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
 
 final class ExpectedIncome
 {
@@ -12,6 +11,7 @@ final class ExpectedIncome
     public static function run(array $filters): array
     {
         return DB::transaction(function () use ($filters) {
+            $errors = new ReportErrors;
             $query = DB::table('anticipatedpayment as p')->leftJoin('students as s', 's.id', '=', 'p.student_id')
                 ->where(fn ($q) => $q->whereNull('s.id')->orWhere('s.hasenrolled', true))
                 ->select('p.id', 'p.student_id', 'p.paymentduedate', 'p.paymentamount', 'p.paymentnotes',
@@ -27,7 +27,9 @@ final class ExpectedIncome
             $total = '0.00';
             foreach ($query->cursor() as $payment) {
                 if ($payment->paymentduedate === null || $payment->paymentamount === null) {
-                    throw ValidationException::withMessages(['report' => "Scheduled payment {$payment->id} has a missing due date or amount. Correct it before generating this report."]);
+                    $errors->add('report', "Scheduled payment {$payment->id} has a missing due date or amount. Correct it before generating this report.");
+
+                    continue;
                 }
                 $amount = Money::cents((string) $payment->paymentamount);
                 $month = substr($payment->paymentduedate, 0, 4).' '.substr($payment->paymentduedate, 5, 2);
@@ -39,6 +41,7 @@ final class ExpectedIncome
                     'name' => $payment->student_id === null ? 'UNKNOWN' : ReportFormatting::name($payment->first_name, $payment->middle_name, $payment->last_name),
                     'amount' => $amount, 'notes' => $payment->paymentnotes ?? ''];
             }
+            $errors->check();
             ksort($months, SORT_STRING);
 
             return ['filters' => $filters, 'rows' => $rows, 'months' => $months, 'total' => $total];

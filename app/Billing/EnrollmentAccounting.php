@@ -13,6 +13,7 @@ use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 final class EnrollmentAccounting
 {
@@ -45,9 +46,6 @@ final class EnrollmentAccounting
             }
         }
         $days = $unit->service_days;
-        if (! $days || $days <= 0) {
-            Enrollments::error("Enrollment {$enrollment->id} has no positive agreed service duration.");
-        }
         $start = CarbonImmutable::parse($unit->started_on->format('Y-m-d'), 'UTC');
         $intervals = [];
         $closed = null;
@@ -67,6 +65,7 @@ final class EnrollmentAccounting
         if ($closed !== null) {
             $intervals[] = [$closed, $asOf->getTimestamp()];
         }
+        $leaveErrors = new ReportErrors;
         foreach ($student->loas as $loa) {
             if (! $loa->loa_start) {
                 continue;
@@ -77,7 +76,13 @@ final class EnrollmentAccounting
             }
             $leaveEnd = $loa->loa_end ? CarbonImmutable::parse($loa->getRawOriginal('loa_end'), 'UTC') : $asOf;
             if ($leaveEnd < $leaveStart) {
-                LeavePeriods::invalidDates($student, $loa);
+                try {
+                    LeavePeriods::invalidDates($student, $loa);
+                } catch (ValidationException $exception) {
+                    $leaveErrors->collect($exception);
+                }
+
+                continue;
             }
             $begin = max($start->getTimestamp(), $leaveStart->getTimestamp());
             $end = min($asOf->getTimestamp(), $leaveEnd->getTimestamp());
@@ -85,6 +90,10 @@ final class EnrollmentAccounting
                 $intervals[] = [$begin, $end];
             }
         }
+        if (! $days || $days <= 0) {
+            $leaveErrors->add('enrollment', "Enrollment {$enrollment->id} has no positive agreed service duration.");
+        }
+        $leaveErrors->check();
         sort($intervals);
         $excluded = 0;
         $lastEnd = $start->getTimestamp();
@@ -163,12 +172,15 @@ final class EnrollmentAccounting
 
     public static function earned(Student $student, iterable $transactions, string $asOf, Closure $amount): BigRational
     {
+        $errors = new ReportErrors;
         $enrollments = $student->current_enrollment_id
             ? $student->enrollments->keyBy('id') : collect();
         $groups = [];
         foreach ($transactions as $transaction) {
             if ($student->current_enrollment_id && ! $transaction->enrollment_id) {
-                Enrollments::error("Learner {$student->id} has a transaction without program enrollment attribution.");
+                $errors->add('enrollment', "Learner {$student->id} has transaction {$transaction->id} without program enrollment attribution.");
+
+                continue;
             }
             $key = ($transaction->enrollment_id ?? '').':'.($transaction->stage_enrollment_id ?? '').':'.($transaction->recognition ?? 'service');
             $groups[$key]['enrollment_id'] = $transaction->enrollment_id;
@@ -180,18 +192,24 @@ final class EnrollmentAccounting
         }
         $earned = BigRational::of(0);
         foreach ($groups as $group) {
-            $enrollment = $group['enrollment_id'] ? $enrollments->get($group['enrollment_id']) : null;
-            if ($group['enrollment_id'] && ! $enrollment) {
-                Enrollments::error('A transaction references an enrollment belonging to another learner.');
+            try {
+                $enrollment = $group['enrollment_id'] ? $enrollments->get($group['enrollment_id']) : null;
+                if ($group['enrollment_id'] && ! $enrollment) {
+                    Enrollments::error('A transaction references an enrollment belonging to another learner.');
+                }
+                $stage = $group['stage_enrollment_id'] ? $enrollment?->stages->firstWhere('id', $group['stage_enrollment_id']) : null;
+                if ($group['stage_enrollment_id'] && ! $stage) {
+                    Enrollments::error('A transaction references a stage outside its enrollment.');
+                }
+                $ratio = $enrollment && $enrollment->mode !== 'legacy' && $group['recognition'] === 'application'
+                    ? BigRational::of(1) : self::ratio($student, $enrollment, $stage, $asOf);
+                $earned = $earned->plus(BigRational::of($amount($group['types']))->multipliedBy($ratio));
+            } catch (ValidationException $exception) {
+                $errors->collect($exception);
             }
-            $stage = $group['stage_enrollment_id'] ? $enrollment?->stages->firstWhere('id', $group['stage_enrollment_id']) : null;
-            if ($group['stage_enrollment_id'] && ! $stage) {
-                Enrollments::error('A transaction references a stage outside its enrollment.');
-            }
-            $ratio = $enrollment && $enrollment->mode !== 'legacy' && $group['recognition'] === 'application'
-                ? BigRational::of(1) : self::ratio($student, $enrollment, $stage, $asOf);
-            $earned = $earned->plus(BigRational::of($amount($group['types']))->multipliedBy($ratio));
         }
+
+        $errors->check();
 
         return $earned;
     }
@@ -215,6 +233,7 @@ final class EnrollmentAccounting
             }
         }
         $expanded = [];
+        $errors = new ReportErrors;
         foreach ($transactions as $transaction) {
             $parts = $allocations[$transaction->id] ?? [];
             if (! $parts) {
@@ -223,29 +242,32 @@ final class EnrollmentAccounting
                 continue;
             }
             if ($transaction->transactionamount === null) {
-                Enrollments::error("Transaction {$transaction->id} has allocations but no amount.");
+                $errors->add('enrollment', "Transaction {$transaction->id} has allocations but no amount.");
             }
             $total = BigDecimal::zero();
-            $amount = BigDecimal::of((string) $transaction->transactionamount);
+            $amount = $transaction->transactionamount === null ? null : BigDecimal::of((string) $transaction->transactionamount);
             foreach ($parts as $part) {
                 if ((string) $part->student_id !== (string) $transaction->student_id
                     || (string) $part->enrollment_id !== (string) $transaction->enrollment_id) {
-                    Enrollments::error("Transaction {$transaction->id} has an allocation outside its enrollment.");
+                    $errors->add('enrollment', "Transaction {$transaction->id} has an allocation outside its enrollment.");
                 }
                 $value = BigDecimal::of((string) $part->amount);
                 if ($value->isNegative()) {
-                    Enrollments::error("Transaction {$transaction->id} has a negative allocation.");
+                    $errors->add('enrollment', "Transaction {$transaction->id} has a negative allocation.");
                 }
                 $total = $total->plus($value);
-                $copy = clone $transaction;
-                $copy->stage_enrollment_id = $part->stage_enrollment_id;
-                $copy->transactionamount = (string) ($amount->isNegative() ? $value->negated() : $value);
-                $expanded[] = $copy;
+                if ($amount !== null) {
+                    $copy = clone $transaction;
+                    $copy->stage_enrollment_id = $part->stage_enrollment_id;
+                    $copy->transactionamount = (string) ($amount->isNegative() ? $value->negated() : $value);
+                    $expanded[] = $copy;
+                }
             }
-            if (! $total->isEqualTo($amount->abs())) {
-                Enrollments::error("Transaction {$transaction->id} allocations do not match its amount.");
+            if ($amount !== null && ! $total->isEqualTo($amount->abs())) {
+                $errors->add('enrollment', "Transaction {$transaction->id} allocations do not match its amount.");
             }
         }
+        $errors->check();
 
         return $expanded;
     }

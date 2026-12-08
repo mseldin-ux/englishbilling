@@ -48,11 +48,17 @@ final class ProgramProgress
             $force = true;
         }
         $last = min($lastDates);
-        $loaSeconds = LeavePeriods::seconds($student, $asOf);
+        $errors = new ReportErrors;
+        try {
+            $loaSeconds = LeavePeriods::seconds($student, $asOf);
+        } catch (ValidationException $exception) {
+            $errors->collect($exception);
+        }
         $days = $student->program?->servicedays ?? 547;
         if ($days <= 0) {
-            throw ValidationException::withMessages(['program' => "Learner {$student->id} has a program with non-positive service days. Correct it before reporting."]);
+            $errors->add('program', "Learner {$student->id} has a program with non-positive service days. Correct it before reporting.");
         }
+        $errors->check();
         $length = (int) $days * 86400;
         $total = $asOf->getTimestamp() - $start->getTimestamp();
         $service = max(0, $total - $loaSeconds);

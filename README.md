@@ -54,6 +54,10 @@ search. Invoice, LOA, and schedule sections load on demand.
 invoice numbers, inclusive sent/due date ranges and amount ranges. All supplied
 criteria must match the same invoice; results list each learner once, including
 archived and non-enrolled learners.
+**Find ALs by Transaction** searches transaction or invoice number, transaction
+type, inclusive customer/Our Date ranges, and signed amount ranges. All
+criteria must match the same transaction. Results include archived and
+non-enrolled learners.
 
 Staff and Billing Staff (No Reports) have these billing features. `/users` and
 `/admin/locks` are restricted to admins. Student balance is computed, not directly editable. New invoice
@@ -136,6 +140,9 @@ transaction is treated as historical. Lower-level billing staff cannot change
 a recent transaction into a historical one.
 New transactions require Our Date. Dated transaction reports require the
 relevant records to have Our Date; correct missing dates before running them.
+Reports list applicable data-validation errors together and do not produce
+partial results. Some dependent checks may require correcting earlier errors
+before they can be evaluated.
 
 Existing users retain their previous access. The **records** level uses the
 dedicated Student Records workspace only. Its server-side field whitelist covers
@@ -340,6 +347,8 @@ the older workflow cannot safely represent them.
   saved service days, capped at 100%, excluding learner-wide LOA intervals
   intersecting that enrollment/stage. Overlapping leave intervals are counted
   only once. New or edited leave dates cannot overlap another learner leave.
+  Every saved leave requires a start date; an optional end must be strictly
+  later. Existing invalid leave dates must be corrected before saving.
   Extensions add no service days and are 100% earned on their effective date.
   Application fees are immediately earned. No service is accrued for an
   unpurchased future stage or during a gap.

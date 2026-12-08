@@ -15,6 +15,7 @@ final class InvoicesReport
     public static function run(array $filters): array
     {
         return DB::transaction(function () use ($filters) {
+            $errors = new ReportErrors;
             $query = DB::table('invoices as i')->leftJoin('students as s', 's.id', '=', 'i.student_id')
                 ->where(fn ($q) => $q->whereNull('s.id')->orWhere('s.hasenrolled', true))
                 ->leftJoin('student_enrollments as e', 'e.id', '=', 'i.enrollment_id')
@@ -40,47 +41,61 @@ final class InvoicesReport
             $groups = [];
             $totals = ['Total invoiced' => '0.00', 'Total received' => '0.00', 'Total prepayments' => '0.00', 'Total outstanding' => '0.00'];
             foreach ($query->cursor() as $invoice) {
-                if (! empty($filters['hidegraduated']) || ! empty($filters['hideinactive'])) {
-                    $legacy = (array) $invoice;
-                    $status = null;
-                    if ($invoice->enrollment_id !== null) {
-                        $enrollments ??= StudentEnrollment::with('events', 'stages')->whereIn('id',
-                            (clone $query)->reorder()->select('i.enrollment_id')->whereNotNull('i.enrollment_id')->distinct()->pluck('i.enrollment_id'))->get()->keyBy('id');
-                        $enrollment = $enrollments->get($invoice->enrollment_id);
-                        if (! $enrollment) {
-                            Enrollments::error("Invoice {$invoice->id} references a missing enrollment.");
-                        }
-                        if ($enrollment->mode === 'legacy') {
-                            $legacy = $enrollment->legacy_context['student'] ?? null;
-                            if ($legacy === null) {
-                                Enrollments::error("Legacy enrollment {$enrollment->id} has no preserved accounting context.");
+                try {
+                    if (! empty($filters['hidegraduated']) || ! empty($filters['hideinactive'])) {
+                        $legacy = (array) $invoice;
+                        $status = null;
+                        if ($invoice->enrollment_id !== null) {
+                            $enrollments ??= StudentEnrollment::with('events', 'stages')->whereIn('id',
+                                (clone $query)->reorder()->select('i.enrollment_id')->whereNotNull('i.enrollment_id')->distinct()->pluck('i.enrollment_id'))->get()->keyBy('id');
+                            $enrollment = $enrollments->get($invoice->enrollment_id);
+                            if (! $enrollment) {
+                                Enrollments::error("Invoice {$invoice->id} references a missing enrollment.");
                             }
-                        } else {
-                            $status = EnrollmentAccounting::statusAt($enrollment, $asOf);
+                            if ($enrollment->mode === 'legacy') {
+                                $legacy = $enrollment->legacy_context['student'] ?? null;
+                                if ($legacy === null) {
+                                    Enrollments::error("Legacy enrollment {$enrollment->id} has no preserved accounting context.");
+                                }
+                            } else {
+                                $status = EnrollmentAccounting::statusAt($enrollment, $asOf);
+                            }
+                        }
+                        foreach (['hidegraduated' => ['graduated', 'actualdategrad'], 'hideinactive' => ['inactive', 'inactive_date']] as $filter => [$flag, $date]) {
+                            $effective = $legacy[$date] ?? null;
+                            if ($flag === 'graduated') {
+                                $effective ??= $legacy['graddate'] ?? null;
+                            } elseif ($effective === null) {
+                                $effective = $invoice->enrollment_id !== null
+                                    ? $invoice->report_legacy_inactive_date : $invoice->report_inactive_date;
+                            }
+                            $hidden = $status !== null ? $status === $flag
+                                : ($effective === null ? (bool) $invoice->$flag
+                                    : (bool) ($legacy[$flag] ?? false) && substr($effective, 0, 10) <= $asOf);
+                            if (! empty($filters[$filter]) && $hidden) {
+                                continue 2;
+                            }
                         }
                     }
-                    foreach (['hidegraduated' => ['graduated', 'actualdategrad'], 'hideinactive' => ['inactive', 'inactive_date']] as $filter => [$flag, $date]) {
-                        $effective = $legacy[$date] ?? null;
-                        if ($flag === 'graduated') {
-                            $effective ??= $legacy['graddate'] ?? null;
-                        } elseif ($effective === null) {
-                            $effective = $invoice->enrollment_id !== null
-                                ? $invoice->report_legacy_inactive_date : $invoice->report_inactive_date;
-                        }
-                        $hidden = $status !== null ? $status === $flag
-                            : ($effective === null ? (bool) $invoice->$flag
-                                : (bool) ($legacy[$flag] ?? false) && substr($effective, 0, 10) <= $asOf);
-                        if (! empty($filters[$filter]) && $hidden) {
-                            continue 2;
-                        }
+                } catch (ValidationException $exception) {
+                    $errors->collect($exception);
+                    $key = $invoice->student_id === null ? 'unknown' : (string) $invoice->student_id;
+                    $groups[$key] ??= ['id' => $invoice->student_id, 'invoices' => [], 'payments' => [],
+                        'invoiced' => '0.00', 'received' => '0.00', 'prepayment' => '0.00', 'outstanding' => '0.00'];
+                    if ($invoice->amount === null) {
+                        $errors->add('report', "Invoice {$invoice->id} has a missing amount. Correct it before generating this report.");
                     }
-                }
-                if ($invoice->amount === null) {
-                    throw ValidationException::withMessages(['report' => "Invoice {$invoice->id} has a missing amount. Correct it before generating this report."]);
+
+                    continue;
                 }
                 $key = $invoice->student_id === null ? 'unknown' : (string) $invoice->student_id;
                 $groups[$key] ??= ['id' => $invoice->student_id, 'invoices' => [], 'payments' => [],
                     'invoiced' => '0.00', 'received' => '0.00', 'prepayment' => '0.00', 'outstanding' => '0.00'];
+                if ($invoice->amount === null) {
+                    $errors->add('report', "Invoice {$invoice->id} has a missing amount. Correct it before generating this report.");
+
+                    continue;
+                }
                 $amount = Money::cents((string) $invoice->amount);
                 $absolute = (string) BigDecimal::of($amount)->abs();
                 $groups[$key]['invoiced'] = Money::add($groups[$key]['invoiced'], $absolute);
@@ -96,7 +111,7 @@ final class InvoicesReport
                         ->select('id', 'student_id', 'transactiontype', 'processeddate', 'transactionamount')
                         ->orderBy('processeddate')->orderBy('id');
                     if (! empty($filters['invoicesentafterdate']) || ! empty($filters['invoicesentbeforedate'])) {
-                        ReportTransactionDates::requireOurDate($payments);
+                        ReportTransactionDates::requireOurDate($payments, 'processeddate', 'id', $errors, 'transactionamount');
                     }
                     if (! empty($filters['invoicesentafterdate'])) {
                         $payments->where('processeddate', '>=', $filters['invoicesentafterdate']);
@@ -106,7 +121,9 @@ final class InvoicesReport
                     }
                     foreach ($payments->cursor() as $payment) {
                         if ($payment->transactionamount === null) {
-                            throw ValidationException::withMessages(['report' => "Transaction {$payment->id} has a missing amount. Correct it before generating this report."]);
+                            $errors->add('report', "Transaction {$payment->id} has a missing amount. Correct it before generating this report.");
+
+                            continue;
                         }
                         $amount = Money::cents((string) $payment->transactionamount);
                         $groups[(string) $payment->student_id]['received'] = Money::add($groups[(string) $payment->student_id]['received'], (string) BigDecimal::of($amount)->abs());
@@ -123,6 +140,7 @@ final class InvoicesReport
                 }
                 unset($group);
             }
+            $errors->check();
             $totals['Total outstanding'] = (string) BigDecimal::of($totals['Total invoiced'])->minus($totals['Total received']);
             ksort($groups, SORT_STRING);
 

@@ -12,6 +12,7 @@ final class LeavePeriods
     public static function seconds(Student $student, CarbonImmutable $asOf, ?CarbonImmutable $missingStart = null): int
     {
         $intervals = [];
+        $errors = new ReportErrors;
         foreach ($student->loas as $leave) {
             $rawStart = $leave->getRawOriginal('loa_start');
             $rawEnd = $leave->getRawOriginal('loa_end');
@@ -24,13 +25,20 @@ final class LeavePeriods
             }
             $end = $rawEnd === null ? $asOf : CarbonImmutable::parse($rawEnd, 'UTC');
             if ($end < $start) {
-                self::invalidDates($student, $leave);
+                try {
+                    self::invalidDates($student, $leave);
+                } catch (ValidationException $exception) {
+                    $errors->collect($exception);
+                }
+
+                continue;
             }
             $end = min($end, $asOf);
             if ($end > $start) {
                 $intervals[] = [$start->getTimestamp(), $end->getTimestamp()];
             }
         }
+        $errors->check();
         sort($intervals);
         $seconds = 0;
         $lastEnd = null;

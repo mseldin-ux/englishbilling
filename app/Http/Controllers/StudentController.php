@@ -31,6 +31,10 @@ class StudentController extends Controller
                 $filters = array_intersect_key($filters, array_flip(['invoice_search', 'invoice_number',
                     'invoice_sent_from', 'invoice_sent_to', 'invoice_due_from', 'invoice_due_to',
                     'invoice_amount_min', 'invoice_amount_max']));
+            } elseif (! empty($filters['transaction_search'])) {
+                $filters = array_intersect_key($filters, array_flip(['transaction_search', 'transaction_number',
+                    'transaction_invoice', 'transaction_search_type', 'transaction_date_from', 'transaction_date_to',
+                    'transaction_processed_from', 'transaction_processed_to', 'transaction_amount_min', 'transaction_amount_max']));
             }
             $request->session()->put('billing_search', $filters);
         }

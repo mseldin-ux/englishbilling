@@ -104,6 +104,34 @@ class EarnedIncomeTest extends TestCase
             ->assertDontSee('<script> Learner', false);
     }
 
+    public function test_report_lists_all_invalid_leaves_and_missing_dates_before_returning_any_report(): void
+    {
+        $invalidProgram = new Program;
+        $invalidProgram->forceFill(['program' => 'Invalid duration', 'servicedays' => 0])->save();
+        $first = $this->student(['first_name' => 'First', 'program_id' => $invalidProgram->id]);
+        $second = $this->student(['first_name' => 'Second']);
+        foreach ([$first, $first, $second] as $student) {
+            $leave = new LeaveOfAbsence;
+            $leave->forceFill(['student_id' => $student->id, 'loa_start' => '2026-01-05', 'loa_end' => '2026-01-04'])->save();
+        }
+        $this->fee($first, 'Fee', '100.00', null);
+        $this->fee($second, 'Fee', '100.00', null);
+        $ids = LeaveOfAbsence::orderBy('id')->pluck('id');
+        $transactionIds = StudentTransaction::orderBy('id')->pluck('id');
+        $response = $this->from('/reports')->get('/reports/earned-income?'.http_build_query([...$this->filters, 'dateasof' => '2026-01-10']));
+        $response->assertRedirect('/reports');
+        $page = $this->get('/reports')->assertOk();
+        foreach ($ids as $id) {
+            $page->assertSee("Leave {$id} for");
+        }
+        foreach ($transactionIds as $id) {
+            $page->assertSee("Fee transaction {$id} has no Our Date.");
+        }
+        $page->assertSee('href="'.route('students.show', $first).'"', false)
+            ->assertSee('href="'.route('students.show', $second).'"', false)
+            ->assertSee("Learner {$first->id} has a program with non-positive service days.");
+    }
+
     public function test_later_graduation_does_not_make_an_earlier_report_fully_earned(): void
     {
         $program = new Program;

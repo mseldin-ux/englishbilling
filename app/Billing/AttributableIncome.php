@@ -7,6 +7,7 @@ use Brick\Math\BigDecimal;
 use Brick\Math\BigRational;
 use Brick\Math\RoundingMode;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 final class AttributableIncome
 {
@@ -32,6 +33,7 @@ final class AttributableIncome
     public static function run(array $filters): array
     {
         return DB::transaction(function () use ($filters) {
+            $errors = new ReportErrors;
             $query = DB::table('studenttransactions as t')->join('students as s', 's.id', '=', 't.student_id')
                 ->where('s.hasenrolled', true)
                 ->whereNotNull('t.transactionamount')
@@ -43,7 +45,7 @@ final class AttributableIncome
                     ->whereRaw('CASE WHEN t.enrollment_id IS NULL THEN s.start_date ELSE e.started_on END >= ?', [$filters['enrolldate']]);
             }
             ReportPrograms::filter($query, 't.student_id', 'attributable', $filters);
-            ReportTransactionDates::requireOurDate($query, 't.processeddate', 't.id');
+            ReportTransactionDates::requireOurDate($query, 't.processeddate', 't.id', $errors);
             $query->where('t.processeddate', '>=', $filters['startdate'])
                 ->where('t.processeddate', '<', $filters['enddate']);
             $types = $rows = $transactions = [];
@@ -56,7 +58,7 @@ final class AttributableIncome
                 $rows[$id]['types'][$type] = Money::add($rows[$id]['types'][$type] ?? '0.00', $amount);
                 $transactions[] = $transaction;
             }
-            foreach (EnrollmentAccounting::expandAllocations($transactions) as $transaction) {
+            foreach ($errors->allocations($transactions) as $transaction) {
                 $rows[(string) $transaction->student_id]['transactions'][] = $transaction;
             }
             // Keep the owner's legacy sample layout independent of the database scan order.
@@ -71,9 +73,21 @@ final class AttributableIncome
                     $id = (string) $student->id;
                     $raw = $rows[$id];
                     $calc = self::totals($raw['types']);
-                    $progress = EnrollmentAccounting::displayProgress($student, $filters['enddate']);
-                    $earned = EnrollmentAccounting::earned($student, $raw['transactions'], $filters['enddate'],
-                        fn (array $types) => self::totals($types)['adjustedowed']);
+                    $progress = $earned = null;
+                    try {
+                        $progress = EnrollmentAccounting::displayProgress($student, $filters['enddate']);
+                    } catch (ValidationException $exception) {
+                        $errors->collect($exception);
+                    }
+                    try {
+                        $earned = EnrollmentAccounting::earned($student, $raw['transactions'] ?? [], $filters['enddate'],
+                            fn (array $types) => self::totals($types)['adjustedowed']);
+                    } catch (ValidationException $exception) {
+                        $errors->collect($exception);
+                    }
+                    if ($progress === null || $earned === null) {
+                        continue;
+                    }
                     $totalEarned = $totalEarned->plus($earned);
                     $rows[$id] = ['id' => $id, 'name' => $raw['name'],
                         ...array_replace(array_fill_keys(array_keys($types), '0.00'), $raw['types']),
@@ -81,6 +95,7 @@ final class AttributableIncome
                         'earnedincome' => (string) $earned->toScale(6, RoundingMode::HalfUp)];
                 }
             }
+            $errors->check();
             ksort($rows, SORT_STRING);
             $extra = [...ProgramProgress::FIELDS, 'earnedincome', 'currenttimeinprogram'];
             $simple = ! empty($filters['usesimplefields']);

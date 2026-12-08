@@ -36,6 +36,27 @@ class BillingWorkflowTest extends TestCase
         $this->get('/browse?reset=1')->assertOk()->assertViewHas('students', fn ($students) => $students->total() === 0);
     }
 
+    public function test_transaction_search_includes_archived_and_matches_all_criteria_on_one_transaction(): void
+    {
+        $this->student->forceFill(['archived' => true, 'hasenrolled' => false])->save();
+        $first = $this->record(StudentTransaction::class, ['transactiondate' => '2026-03-01', 'processeddate' => '2026-03-02',
+            'transactiontype' => 'Payment', 'transactionamount' => '-100.00']);
+        $this->record(StudentTransaction::class, ['transactiondate' => '2026-04-01', 'processeddate' => '2026-04-02',
+            'transactiontype' => 'Fee', 'transactionamount' => '200.00']);
+        $this->get('/browse?transaction_search=1&transaction_number='.$first->id)->assertOk()
+            ->assertViewHas('students', fn ($students) => $students->total() === 1);
+        $this->get('/browse?transaction_search=1&transaction_search_type=pay&transaction_date_from=2026-03-01&transaction_date_to=2026-03-01&transaction_processed_to=2026-03-02&transaction_amount_min=-100&transaction_amount_max=-100')
+            ->assertOk()->assertViewHas('students', fn ($students) => $students->total() === 1)
+            ->assertSee('Transaction search results include archived and unenrolled learners.');
+        $this->get('/browse?transaction_search=1&transaction_search_type=pay&transaction_amount_min=200')
+            ->assertOk()->assertViewHas('students', fn ($students) => $students->total() === 0);
+        $this->get('/browse?transaction_search=1&transaction_amount_min=100&transaction_amount_max=20')
+            ->assertSessionHasErrors('transaction_amount_max');
+        $this->get('/browse?transaction_search=1&transaction_date_from=2026-04-01&transaction_date_to=2026-03-01')
+            ->assertSessionHasErrors('transaction_date_to');
+        $this->get('/browse?reset=1')->assertOk()->assertViewHas('students', fn ($students) => $students->total() === 0);
+    }
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -275,6 +296,21 @@ class BillingWorkflowTest extends TestCase
             'version' => RecordVersion::of($legacy->fresh()), 'loa_end' => null,
         ])->assertOk();
         $this->assertNull($legacy->fresh()->loa_end);
+    }
+
+    public function test_leave_dates_are_validated_even_on_unrelated_saves(): void
+    {
+        $url = "/students/{$this->student->id}/loas";
+        $this->postJson($url, ['loa_end' => '2026-04-01'])->assertUnprocessable()->assertJsonValidationErrors('loa_start');
+        $this->postJson($url, ['loa_start' => '2026-04-01', 'loa_end' => '2026-04-01'])
+            ->assertUnprocessable()->assertJsonValidationErrors('loa_end');
+        $bad = $this->record(LeaveOfAbsence::class, ['loa_start' => '2026-04-05', 'loa_end' => '2026-04-01']);
+        $this->patchJson($url.'/'.$bad->id, ['version' => RecordVersion::of($bad->fresh())])
+            ->assertUnprocessable()->assertJsonValidationErrors('loa_end');
+        $missing = $this->record(LeaveOfAbsence::class, ['loa_start' => null, 'loa_end' => null]);
+        $this->patchJson($url.'/'.$missing->id, ['version' => RecordVersion::of($missing->fresh())])
+            ->assertUnprocessable()->assertJsonValidationErrors('loa_start');
+        $this->assertSame('2026-04-01', $bad->fresh()->loa_end->toDateString());
     }
 
     public function test_recalculation_requires_confirmation_and_staff_can_run_it(): void

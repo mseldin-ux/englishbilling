@@ -3,7 +3,6 @@
 namespace App\Billing;
 
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
 
 final class TransactionsReport
 {
@@ -19,6 +18,7 @@ final class TransactionsReport
     public static function run(array $filters): array
     {
         return DB::transaction(function () use ($filters) {
+            $errors = new ReportErrors;
             $query = DB::table('studenttransactions as t')->leftJoin('students as s', 's.id', '=', 't.student_id')
                 ->where(fn ($q) => $q->whereNull('s.id')->orWhere('s.hasenrolled', true))
                 ->select('t.id', 't.student_id', 't.transactiondate', 't.processeddate', 't.transactiontype',
@@ -42,7 +42,7 @@ final class TransactionsReport
             }
             ReportPrograms::filter($query, 't.student_id', 'transactions', $filters);
             if (! empty($filters['startdate']) || ! empty($filters['enddate'])) {
-                ReportTransactionDates::requireOurDate($query, 't.processeddate', 't.id');
+                ReportTransactionDates::requireOurDate($query, 't.processeddate', 't.id', $errors, 't.transactionamount');
                 foreach (['startdate' => '>=', 'enddate' => '<'] as $field => $operator) {
                     if (! empty($filters[$field])) {
                         $query->where('t.processeddate', $operator, $filters[$field]);
@@ -52,7 +52,9 @@ final class TransactionsReport
             $rows = $totals = [];
             foreach ($query->cursor() as $transaction) {
                 if ($transaction->transactionamount === null) {
-                    throw ValidationException::withMessages(['report' => "Transaction {$transaction->id} has a missing amount. Correct it before generating this report."]);
+                    $errors->add('report', "Transaction {$transaction->id} has a missing amount. Correct it before generating this report.");
+
+                    continue;
                 }
                 $amount = Money::cents((string) $transaction->transactionamount);
                 $type = $transaction->transactiontype ?? 'None';
@@ -63,6 +65,7 @@ final class TransactionsReport
                     'processed' => ReportFormatting::date($transaction->processeddate), 'type' => $transaction->transactiontype ?? '',
                     'amount' => $amount, 'notes' => $transaction->transactionnotes ?? ''];
             }
+            $errors->check();
             ksort($totals, SORT_STRING);
 
             return ['filters' => $filters, 'rows' => $rows, 'totals' => $totals];

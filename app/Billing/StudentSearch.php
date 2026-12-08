@@ -25,6 +25,17 @@ final class StudentSearch
             'invoice_amount_min' => ['nullable', 'numeric', ...BillingRules::money()],
             'invoice_amount_max' => ['nullable', 'numeric', ...BillingRules::money(),
                 Rule::when(fn (Fluent $input) => $input->invoice_amount_min !== null && $input->invoice_amount_min !== '', ['gte:invoice_amount_min'])],
+            'transaction_search' => ['sometimes', 'boolean'],
+            'transaction_number' => ['nullable', 'integer', 'min:1'],
+            'transaction_invoice' => ['nullable', 'integer', 'min:1'],
+            'transaction_search_type' => ['nullable', 'string', 'max:255'],
+            'transaction_date_from' => ['nullable', 'date_format:Y-m-d'],
+            'transaction_date_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:transaction_date_from'],
+            'transaction_processed_from' => ['nullable', 'date_format:Y-m-d'],
+            'transaction_processed_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:transaction_processed_from'],
+            'transaction_amount_min' => ['nullable', 'numeric', ...BillingRules::money()],
+            'transaction_amount_max' => ['nullable', 'numeric', ...BillingRules::money(),
+                Rule::when(fn (Fluent $input) => $input->transaction_amount_min !== null && $input->transaction_amount_min !== '', ['gte:transaction_amount_min'])],
             'showall' => ['sometimes', 'boolean'],
             'include_unenrolled' => ['sometimes', 'boolean'],
             'graduation_date' => ['nullable', 'date_format:Y-m-d'],
@@ -62,6 +73,29 @@ final class StudentSearch
                 foreach (['invoice_amount_min' => '>=', 'invoice_amount_max' => '<='] as $input => $operator) {
                     if (isset($filters[$input]) && $filters[$input] !== '') {
                         $invoices->where('amount', $operator, $filters[$input]);
+                    }
+                }
+            });
+        }
+        if (! empty($filters['transaction_search'])) {
+            return $query->whereHas('transactions', function (Builder $transactions) use ($filters) {
+                foreach (['transaction_number' => 'id', 'transaction_invoice' => 'invoice_id'] as $input => $field) {
+                    if (! empty($filters[$input])) {
+                        $transactions->where($field, $filters[$input]);
+                    }
+                }
+                if (! empty($filters['transaction_search_type'])) {
+                    $transactions->where('transactiontype', 'like', '%'.$filters['transaction_search_type'].'%');
+                }
+                foreach (['transaction_date_from' => ['transactiondate', '>='], 'transaction_date_to' => ['transactiondate', '<='],
+                    'transaction_processed_from' => ['processeddate', '>='], 'transaction_processed_to' => ['processeddate', '<=']] as $input => [$field, $operator]) {
+                    if (! empty($filters[$input])) {
+                        $transactions->whereDate($field, $operator, $filters[$input]);
+                    }
+                }
+                foreach (['transaction_amount_min' => '>=', 'transaction_amount_max' => '<='] as $input => $operator) {
+                    if (isset($filters[$input]) && $filters[$input] !== '') {
+                        $transactions->where('transactionamount', $operator, $filters[$input]);
                     }
                 }
             });

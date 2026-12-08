@@ -175,6 +175,34 @@ class OtherReportsTest extends TestCase
         $this->get('/reports/transactions')->assertSessionHasErrors('report');
     }
 
+    public function test_report_errors_collect_missing_dates_and_amounts_for_multiple_transactions(): void
+    {
+        $missingDate1 = $this->transaction('Fee', null, ['processeddate' => null]);
+        $missingDate2 = $this->transaction('Fee', '20.00', ['processeddate' => null]);
+        $missingAmount1 = $this->transaction('Fee', null);
+        $missingAmount2 = $this->transaction('Fee', null);
+        $this->from('/reports')->get('/reports/transactions?startdate=2026-01-01&enddate=2026-02-01&format=csv')
+            ->assertRedirect('/reports');
+        $page = $this->get('/reports')->assertOk();
+        foreach ([$missingDate1, $missingDate2] as $transaction) {
+            $page->assertSee("Transaction {$transaction->id} has no Our Date.");
+        }
+        foreach ([$missingDate1, $missingAmount1, $missingAmount2] as $transaction) {
+            $page->assertSee("Transaction {$transaction->id} has a missing amount.");
+        }
+    }
+
+    public function test_expected_income_reports_multiple_incomplete_payments(): void
+    {
+        $first = $this->payment(null, '1.00');
+        $second = $this->payment('2026-01-01', null);
+        $this->from('/reports')->get('/reports/expected-income')->assertRedirect('/reports');
+        $page = $this->get('/reports')->assertOk();
+        foreach ([$first, $second] as $payment) {
+            $page->assertSee("Scheduled payment {$payment->id} has a missing due date or amount.");
+        }
+    }
+
     public function test_empty_reports_access_and_single_query_read_only_generation(): void
     {
         $this->get('/reports')->assertOk()->assertSee('Expected Income Report')->assertSee('Transactions Report');

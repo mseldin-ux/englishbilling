@@ -18,6 +18,7 @@ final class EarnedIncome
     public static function run(array $filters): array
     {
         return DB::transaction(function () use ($filters) {
+            $errors = new ReportErrors;
             $query = EnrollmentAccounting::reportStudents($filters)->with(['program', 'loas'])->orderBy('id');
             ReportPrograms::filter($query->getQuery(), 'students.id', 'earned', $filters);
             $students = $query->get();
@@ -36,12 +37,14 @@ final class EarnedIncome
                 $batch = $query->get();
                 foreach ($batch as $transaction) {
                     if ($transaction->processeddate === null) {
-                        throw ValidationException::withMessages(['report' => "Fee transaction {$transaction->id} has no Our Date. Correct it before generating Earned Income."]);
+                        $errors->add('report', "Fee transaction {$transaction->id} has no Our Date. Correct it before generating Earned Income.");
+
+                        continue;
                     }
                     $amount = (string) BigDecimal::of((string) $transaction->transactionamount)->abs()->toScale(2);
                     $fees[$transaction->student_id] = Money::add($fees[$transaction->student_id] ?? '0.00', $amount);
                 }
-                foreach (EnrollmentAccounting::expandAllocations($batch) as $transaction) {
+                foreach ($errors->allocations($batch->whereNotNull('processeddate')->all()) as $transaction) {
                     $transactions[$transaction->student_id][] = $transaction;
                 }
             }
@@ -49,14 +52,26 @@ final class EarnedIncome
             $totalInvoiced = '0.00';
             $totalEarned = $totalUnearned = BigRational::of(0);
             foreach ($students as $student) {
-                $progress = EnrollmentAccounting::displayProgress($student, $filters['dateasof']);
+                $progress = $earned = null;
+                try {
+                    $progress = EnrollmentAccounting::displayProgress($student, $filters['dateasof']);
+                } catch (ValidationException $exception) {
+                    $errors->collect($exception);
+                }
+                try {
+                    $earned = EnrollmentAccounting::earned($student, $transactions[$student->id] ?? [], $filters['dateasof'],
+                        fn (array $types) => Money::add($types['fee'] ?? '0.00', $types['declined fee'] ?? '0.00'));
+                } catch (ValidationException $exception) {
+                    $errors->collect($exception);
+                }
+                if ($progress === null || $earned === null) {
+                    continue;
+                }
                 // The legacy "skip zero balance" option actually excludes zero service ratios.
                 if (! $student->current_enrollment_id && ($filters['skipzero'] ?? '') === 'yes' && $progress['ratio']->isZero()) {
                     continue;
                 }
                 $invoiced = $fees[$student->id] ?? '0.00';
-                $earned = EnrollmentAccounting::earned($student, $transactions[$student->id] ?? [], $filters['dateasof'],
-                    fn (array $types) => Money::add($types['fee'] ?? '0.00', $types['declined fee'] ?? '0.00'));
                 if ($student->current_enrollment_id && ($filters['skipzero'] ?? '') === 'yes' && $earned->isZero()) {
                     continue;
                 }
@@ -78,6 +93,7 @@ final class EarnedIncome
                 $row['program'] = $programs[$student->id] ?? 'No program recorded for period';
                 $rows[] = $row;
             }
+            $errors->check();
             $sort = match ($filters['sort'] ?? '') {
                 'Last Name' => 'last_name',
                 'Graduation Date' => 'graddate',

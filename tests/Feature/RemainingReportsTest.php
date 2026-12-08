@@ -105,6 +105,48 @@ class RemainingReportsTest extends TestCase
         $this->assertStringStartsWith('2026-01-03', $invoice['groups'][0]['payments'][0]['date']);
     }
 
+    public function test_invoice_report_collects_errors_from_invoices_and_payments_together(): void
+    {
+        $student = $this->student();
+        $invoice1 = $this->invoice($student, null);
+        $invoice2 = $this->invoice($student, null);
+        $payment = $this->transaction($student, 'Payment', null);
+        $this->from('/reports')->get('/reports/invoices?showreceived=1')->assertRedirect('/reports');
+        $page = $this->get('/reports')->assertOk();
+        $page->assertSee("Invoice {$invoice1->id} has a missing amount.")
+            ->assertSee("Invoice {$invoice2->id} has a missing amount.")
+            ->assertSee("Transaction {$payment->id} has a missing amount.");
+    }
+
+    public function test_invoice_status_error_does_not_hide_missing_invoice_and_payment_amounts(): void
+    {
+        $student = $this->student();
+        $enrollment = StudentEnrollment::create(['student_id' => $student->id, 'mode' => 'legacy',
+            'started_on' => '2026-01-01', 'legacy_context' => null]);
+        $invoice = $this->invoice($student, null);
+        $invoice->forceFill(['enrollment_id' => $enrollment->id])->save();
+        $payment = $this->transaction($student, 'Payment', null);
+
+        $this->from('/reports')->get('/reports/invoices?hidegraduated=1&showreceived=1')->assertRedirect('/reports');
+        $this->get('/reports')->assertOk()
+            ->assertSee("Legacy enrollment {$enrollment->id} has no preserved accounting context.")
+            ->assertSee("Invoice {$invoice->id} has a missing amount.")
+            ->assertSee("Transaction {$payment->id} has a missing amount.");
+    }
+
+    public function test_prepays_reports_bad_graduation_and_multiple_leaves_for_same_learner(): void
+    {
+        $student = $this->student(['start_date' => '2026-01-03', 'graddate' => '2026-01-02']);
+        $this->loa($student, '2026-01-03', '2026-01-02');
+        $this->loa($student, '2026-01-04', '2026-01-02');
+        $ids = LeaveOfAbsence::pluck('id');
+        $this->from('/reports')->get('/reports/prepays?'.http_build_query($this->prepayFilters))->assertRedirect('/reports');
+        $page = $this->get('/reports')->assertOk()->assertSee("Learner {$student->id} has graduation before enrollment.");
+        foreach ($ids as $id) {
+            $page->assertSee("Leave {$id} for");
+        }
+    }
+
     public function test_dated_financial_reports_reject_missing_our_date(): void
     {
         $student = $this->student();

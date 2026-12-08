@@ -12,6 +12,7 @@ final class ReceivablesReport
     public static function run(array $filters): array
     {
         return DB::transaction(function () use ($filters) {
+            $errors = new ReportErrors;
             $query = DB::table('studenttransactions as t')->leftJoin('students as s', 's.id', '=', 't.student_id')
                 ->where(fn ($q) => $q->whereNull('s.id')->orWhere('s.hasenrolled', true))
                 ->select('t.student_id', 't.transactionamount', 's.first_name', 's.middle_name', 's.last_name')
@@ -22,7 +23,7 @@ final class ReceivablesReport
             }
             ReportPrograms::filter($query, 't.student_id', 'receivables', $filters);
             if (! empty($filters['enddate'])) {
-                ReportTransactionDates::requireOurDate($query, 't.processeddate', 't.id');
+                ReportTransactionDates::requireOurDate($query, 't.processeddate', 't.id', $errors);
                 $query->where('t.processeddate', '<', $filters['enddate']);
             }
             $rows = [];
@@ -38,6 +39,7 @@ final class ReceivablesReport
                     $total = Money::add($total, $amount);
                 }
             }
+            $errors->check();
             if (($filters['zeros'] ?? '') === 'hidezero') {
                 $rows = array_filter($rows, fn ($row) => BigDecimal::of($row['amount'])->isPositive());
             }

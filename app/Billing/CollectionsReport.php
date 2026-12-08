@@ -3,7 +3,6 @@
 namespace App\Billing;
 
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
 
 final class CollectionsReport
 {
@@ -12,6 +11,7 @@ final class CollectionsReport
     public static function run(array $filters): array
     {
         return DB::transaction(function () use ($filters) {
+            $errors = new ReportErrors;
             $query = DB::table('students')->where('hasenrolled', true)->where(fn ($q) => $q->whereNull('graduated')->orWhere('graduated', false))
                 ->select('id', 'inactive', 'first_name', 'middle_name', 'last_name', 'start_date',
                     'next_due_date', 'payment_amount_due', 'balance')->orderBy('start_date')->orderBy('id');
@@ -31,7 +31,9 @@ final class CollectionsReport
             $total = '0.00';
             foreach ($query->cursor() as $student) {
                 if ($student->balance === null) {
-                    throw ValidationException::withMessages(['report' => "Learner {$student->id} has no computed balance. Recalculate balances before running Collections."]);
+                    $errors->add('report', "Learner {$student->id} has no computed balance. Recalculate balances before running Collections.");
+
+                    continue;
                 }
                 $balance = Money::cents((string) $student->balance);
                 $total = Money::add($total, $balance);
@@ -44,6 +46,7 @@ final class CollectionsReport
                     'amount' => $student->payment_amount_due === null ? '' : Money::cents((string) $student->payment_amount_due),
                     'balance' => $balance];
             }
+            $errors->check();
             $programs = ReportPrograms::labels(array_column($rows, 'id'), 'collections', $filters);
             foreach ($rows as &$row) {
                 $row['program'] = $programs[$row['id']] ?? 'No program recorded for period';

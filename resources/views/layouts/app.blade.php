@@ -25,6 +25,7 @@
             | <a href="{{ route('students.index', ['reset' => 1]) }}">Browse all ALs</a>
             | <button type="button" data-open="find-dialog">Find a List of ALs</button>
             | <button type="button" data-open="find-invoices-dialog">Find ALs by Invoice</button>
+            | <button type="button" data-open="find-transactions-dialog">Find ALs by Transaction</button>
             | <a href="{{ route('students.create') }}">Create an AL</a>
             | <a href="{{ route('workspace.index') }}">Brief Records View</a>
             @if(auth()->user()->canManagePaymentPlans())
@@ -71,6 +72,24 @@
         <label>Due through <input name="invoice_due_to" type="date"></label>
         <label>Minimum amount <input name="invoice_amount_min" inputmode="decimal"></label>
         <label>Maximum amount <input name="invoice_amount_max" inputmode="decimal"></label>
+        <button>Search</button>
+        <button type="button" data-close-dialog>Close</button>
+    </form>
+</dialog>
+<dialog id="find-transactions-dialog">
+    <h2>Find learners by transaction</h2>
+    <p>All matching learners, including archived and unenrolled learners, are included. Criteria must match the same transaction. Amounts are signed; payments are usually negative.</p>
+    <form method="get" action="{{ route('students.index') }}">
+        <input type="hidden" name="transaction_search" value="1">
+        <label>Transaction number <input name="transaction_number" type="number" min="1"></label>
+        <label>Invoice number <input name="transaction_invoice" type="number" min="1"></label>
+        <label>Transaction type <input name="transaction_search_type"></label>
+        <label>Customer date from <input name="transaction_date_from" type="date"></label>
+        <label>Customer date through <input name="transaction_date_to" type="date"></label>
+        <label>Our date from <input name="transaction_processed_from" type="date"></label>
+        <label>Our date through <input name="transaction_processed_to" type="date"></label>
+        <label>Minimum amount <input name="transaction_amount_min" inputmode="decimal"></label>
+        <label>Maximum amount <input name="transaction_amount_max" inputmode="decimal"></label>
         <button>Search</button>
         <button type="button" data-close-dialog>Close</button>
     </form>

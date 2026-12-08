@@ -431,6 +431,27 @@ class ConcurrentStageLifecycleTest extends TestCase
         AttributableIncome::run(['startdate' => '2026-01-01', 'enddate' => '2026-01-11']);
     }
 
+    public function test_report_collects_multiple_errors_in_one_transaction_allocation(): void
+    {
+        config(['billing.concurrent_stages' => true]);
+        [$student, $enrollment] = $this->stagedLearner();
+        [, $otherEnrollment] = $this->stagedLearner();
+        $fee = new StudentTransaction;
+        $fee->forceFill(['student_id' => $student->id, 'enrollment_id' => $enrollment->id,
+            'transactiontype' => 'Fee', 'transactiondate' => '2026-01-06',
+            'processeddate' => '2026-01-06', 'transactionamount' => '100.00'])->save();
+        DB::table('transaction_stage_allocations')->insert(['transaction_id' => $fee->id,
+            'stage_enrollment_id' => $otherEnrollment->stages->first()->id, 'amount' => '-20.00']);
+
+        $this->actingAs(User::factory()->create());
+        $this->from('/reports')->get('/reports/attributable-income?startdate=2026-01-01&enddate=2026-01-11')
+            ->assertRedirect('/reports');
+        $this->get('/reports')->assertOk()
+            ->assertSee("Transaction {$fee->id} has an allocation outside its enrollment.")
+            ->assertSee("Transaction {$fee->id} has a negative allocation.")
+            ->assertSee("Transaction {$fee->id} allocations do not match its amount.");
+    }
+
     public function test_billing_allocations_are_atomic_versioned_and_keep_single_invoice_and_payment(): void
     {
         config(['billing.concurrent_stages' => true]);

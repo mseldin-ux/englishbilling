@@ -167,6 +167,7 @@ class BillingRecordController extends Controller
             if ($kind === 'loas') {
                 $start = array_key_exists('loa_start', $data) ? $data['loa_start'] : $row->loa_start?->format('Y-m-d');
                 $end = array_key_exists('loa_end', $data) ? $data['loa_end'] : $row->loa_end?->format('Y-m-d');
+                $this->validateLeaveDates($start, $end);
                 if (array_key_exists('loa_start', $data) || array_key_exists('loa_end', $data)) {
                     $this->validateLeave($locked, $start, $end, $row->id);
                 }
@@ -402,17 +403,12 @@ class BillingRecordController extends Controller
 
     private function validateLeave(Student $student, ?string $start, ?string $end, ?int $except = null): void
     {
-        if ($start === null || $start === '') {
-            throw ValidationException::withMessages(['loa_start' => 'A leave start date is required.']);
-        }
+        $this->validateLeaveDates($start, $end);
         if (! $student->start_date) {
             throw ValidationException::withMessages(['loa_start' => 'Enter the learner’s start date before recording a leave.']);
         }
         if ($start <= $student->start_date->format('Y-m-d')) {
             throw ValidationException::withMessages(['loa_start' => 'LOA start must be after the learner’s start date.']);
-        }
-        if ($end !== null && $end <= $start) {
-            throw ValidationException::withMessages(['loa_end' => 'LOA end must be after its start.']);
         }
         $overlap = LeaveOfAbsence::where('student_id', $student->id)
             ->when($except !== null, fn ($q) => $q->where('id', '!=', $except))
@@ -422,6 +418,16 @@ class BillingRecordController extends Controller
             ->exists();
         if ($overlap) {
             throw ValidationException::withMessages(['loa_start' => 'This leave overlaps another leave or one with an unknown start. Correct the existing leave first.']);
+        }
+    }
+
+    private function validateLeaveDates(?string $start, ?string $end): void
+    {
+        if ($start === null || $start === '') {
+            throw ValidationException::withMessages(['loa_start' => 'A leave start date is required.']);
+        }
+        if ($end !== null && $end <= $start) {
+            throw ValidationException::withMessages(['loa_end' => 'LOA end must be after its start.']);
         }
     }
 
