@@ -13,7 +13,9 @@ final class RecordsFields
             'access_change_date', 'cohort', 'birth_date', 'sponsored', 'self_pay',
             'combination_payment', 'streetaddress', 'address_line_2', 'city', 'state',
             'zipcode', 'country', 'phone', 'phonelabel', 'phone2', 'phone2label',
-            'emailaddr', 'self_directed', 'comp_college', 'associate'];
+            'emailaddr', 'self_directed', 'comp_college', 'associate',
+            'school', 'practicum_address', 'practicum_hos_name', 'practicum_hos_phone',
+            'practicum_hos_email', 'practicum_teacher_name', 'practicum_teacher_contact', 'practicum_notes'];
         $fields = array_intersect_key([...$existing, ...StudentFields::ACCESS_FIELDS], array_flip($names));
         $fields['sponsored'] = ['School Sponsored', 'nullable_boolean'];
         $fields['hasenrolled'] = ['Has enrolled', 'nullable_boolean'];

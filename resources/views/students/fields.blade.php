@@ -1,5 +1,5 @@
 <div class="student-columns">
-@foreach(array_chunk($groups, 2, true) as $column)
+@foreach([array_slice($groups, 0, 2, true), array_slice($groups, 2, null, true)] as $column)
 <div>
 @foreach($column as $heading => $fields)
     @include('students.fieldset')

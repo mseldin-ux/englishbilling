@@ -159,6 +159,10 @@ class LegacyImportTest extends TestCase
         DB::table('invoices')->where('id', 30)->update(['emailed_at' => '2026-11-19 12:00:00', 'pdf_name' => '30-20-SS.pdf']);
         DB::table('students')->where('id', 20)->update([
             'associate' => 'Preserved', 'originalcohort' => 'Original', 'phone2' => '123',
+            'school' => 'Local school', 'practicum_address' => "123 Main\nRoom 2",
+            'practicum_hos_name' => 'Head', 'practicum_hos_phone' => '555-0100', 'practicum_hos_email' => 'head@example.test',
+            'practicum_teacher_name' => 'Teacher', 'practicum_teacher_contact' => "Phone or email\nAfternoons",
+            'practicum_notes' => 'Preserved practicum note',
         ]);
         DB::table('programs')->where('id', 10)->update(['program' => 'Local name', 'servicedays' => 600, 'shortname' => 'Local']);
         DB::table('programs')->insert(['id' => 99, 'program' => 'Local program', 'staged' => true,
@@ -171,7 +175,7 @@ class LegacyImportTest extends TestCase
         DB::table('anticipatedpayment')->insert(['id' => 99, 'student_id' => 99, 'studentpaymentplanid_id' => 99]);
         $this->source->table('programs')->insert(['id' => 11, 'program' => 'New program']);
         $this->source->table('students')->insert(['id' => 22, 'first_name' => 'New production learner', 'program_id' => 11]);
-        $this->source->table('students')->where('id', 20)->update(['first_name' => 'Updated']);
+        $this->source->table('students')->where('id', 20)->update(['first_name' => 'Updated', 'school' => 'Source school']);
         $this->source->table('invoices')->where('id', 30)->update(['invoice_file' => "%PDF-new\0\xff"]);
         $this->source->table('studenttransactions')->where('id', 40)->update(['transactionamount' => 200.005]);
 
@@ -179,7 +183,11 @@ class LegacyImportTest extends TestCase
 
         $this->assertSame('refresh_applied', $report['mode']);
         $this->assertDatabaseHas('students', ['id' => 20, 'first_name' => 'Updated',
-            'associate' => 'Preserved', 'originalcohort' => 'Original', 'phone2' => '123']);
+            'associate' => 'Preserved', 'originalcohort' => 'Original', 'phone2' => '123',
+            'school' => 'Source school', 'practicum_address' => "123 Main\nRoom 2",
+            'practicum_hos_name' => 'Head', 'practicum_hos_phone' => '555-0100', 'practicum_hos_email' => 'head@example.test',
+            'practicum_teacher_name' => 'Teacher', 'practicum_teacher_contact' => "Phone or email\nAfternoons",
+            'practicum_notes' => 'Preserved practicum note']);
         $this->assertSame('200.00', Student::findOrFail(20)->balance);
         $this->assertDatabaseHas('students', ['id' => 22, 'program_id' => 11]);
         foreach (['students', 'invoices', 'studenttransactions', 'loas', 'studentpaymentplans', 'anticipatedpayment'] as $table) {

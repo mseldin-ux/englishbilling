@@ -26,6 +26,8 @@ final class BillingTables
         'maiden_name', 'address_line_2', 'associate', 'phonelabel', 'phone2label',
         'phone2', 'birth_date', 'access_change_date', 'self_pay',
         'combination_payment', 'self_directed', 'comp_college', 'access_status_code',
+        'practicum_address', 'practicum_hos_name', 'practicum_hos_phone', 'practicum_hos_email',
+        'practicum_teacher_name', 'practicum_teacher_contact', 'practicum_notes',
     ];
 
     public const MONEY = [

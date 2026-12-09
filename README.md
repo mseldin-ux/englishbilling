@@ -450,10 +450,15 @@ depend on `servicedays`. All other tables keep exact row-hash verification.
 
 **Student Records** opens `/records`; records-only logins land here automatically.
 Other staff/admins can also use it. **Form** opens a dedicated editor with only
-the 25 approved fields, including phone labels; **Create student** uses that same
+the approved fields, including phone labels and practicum information; **Create student** uses that same
 field set and initializes the billing balance to zero. Student deletion is not
 available. Unexpected fields in create/edit requests are rejected, not silently
 ignored. Reading/exporting rows never exposes billing-only fields.
+
+The detailed record's **Practicum Internship Info** section contains the existing
+School field, practicum address, head of school name, phone and email, supervising
+teacher name and contact information, and practicum notes. These fields are also
+editable, searchable and exportable in Student Records / Brief Records View.
 
 The table shows 40 rows per page with a compact 12-pixel font and faint grey
 gridlines separating rows and columns, similar to an Access datasheet. **User ID** is
@@ -1413,10 +1418,10 @@ Rules:
   service days, and added fields. Missing production programs are inserted;
   local-only programs are retained. The report lists differences. Consequently
   locally changed service days can intentionally change report calculations.
-- Added student fields (including `originalcohort`, except the reset enrollment
+- Added student fields (including practicum information and `originalcohort`, except the reset enrollment
   pointers/revisions) survive on matching IDs.
   New production students get null added fields. Shared student fields such as
-  cohort, email, phone, and sponsorship are overwritten from production; this
+  cohort, email, phone, School, and sponsorship are overwritten from production; this
   is not the previously discussed Access merging policy.
 - Users, passwords, roles, settings, forms, workflows, and other Laravel-only
   tables (except the explicitly discarded enrollment history) are not refreshed.

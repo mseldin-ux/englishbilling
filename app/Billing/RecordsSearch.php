@@ -75,7 +75,7 @@ final class RecordsSearch
             $type = self::fields()[$field][1];
             if ($filter['match'] === 'blank' || (in_array($type, ['nullable_boolean', 'access_status'], true)
                 && ($filter['value'] ?? null) === null)) {
-                $type === 'text'
+                in_array($type, ['text', 'textarea'], true)
                     ? $query->where(fn ($q) => $q->whereNull($field)->orWhere($field, ''))
                     : $query->whereNull($field);
             } elseif (in_array($type, ['date', 'datetime'], true)) {

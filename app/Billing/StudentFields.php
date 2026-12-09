@@ -21,7 +21,6 @@ final class StudentFields
             'phone2' => ['Phone 2', 'text', 32],
             'phone2label' => ['Phone 2 Label', 'text', 255],
             'country' => ['Country', 'text', 255],
-            'school' => ['School', 'text', 255],
             'start_date' => ['Start Date', 'date'],
             'graddate' => ['Expected Grad Date', 'date'],
             'graduated' => ['Graduated', 'checkbox'],
@@ -67,6 +66,16 @@ final class StudentFields
             'sponsor_phone' => ['Sponsor phone', 'text', 64],
             'sponsorship_note' => ['Sponsorship Note', 'textarea'],
             'student_notes' => ['Other Notes', 'textarea'],
+        ],
+        'Practicum Internship Info' => [
+            'school' => ['School', 'text', 255],
+            'practicum_address' => ['Practicum address', 'textarea'],
+            'practicum_hos_name' => ['HOS name', 'text', 255],
+            'practicum_hos_phone' => ['HOS phone number', 'text', 64],
+            'practicum_hos_email' => ['HOS email', 'text', 255],
+            'practicum_teacher_name' => ['Supervising teacher name', 'text', 255],
+            'practicum_teacher_contact' => ['Supervising teacher contact info', 'textarea'],
+            'practicum_notes' => ['Practicum notes', 'textarea'],
         ],
     ];
 

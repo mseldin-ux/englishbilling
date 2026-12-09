@@ -147,14 +147,14 @@
                 continue;
             }
             const type = field[1];
-            const control = document.createElement(type === 'access_status' ? 'select' : 'input');
+            const control = document.createElement(type === 'access_status' ? 'select' : type === 'textarea' ? 'textarea' : 'input');
             control.name = name;
             control.setAttribute('aria-label', field[0]);
             if (control.tagName === 'SELECT') {
                 const options = type === 'access_status' ? statuses.map(s => [s.id,s.status]) : [[1,'Yes'],[0,'No']];
                 for (const [value,label] of [['','Not specified'], ...options]) control.add(new Option(label,value));
             } else {
-                control.type = type === 'date' ? 'date' : type === 'datetime' ? 'datetime-local' : 'text';
+                if (control.tagName === 'INPUT') control.type = type === 'date' ? 'date' : type === 'datetime' ? 'datetime-local' : 'text';
                 if (type === 'datetime') control.step = '1';
                 if (field[2]) control.maxLength = field[2];
             }
@@ -193,7 +193,7 @@
                 row.querySelector('[data-lock]').textContent = 'Editing lock held by you';
             } else if (button.matches('[data-save]')) {
                 const data = {version:editing.version};
-                row.querySelectorAll('[data-field] input, [data-field] select').forEach(c =>
+                row.querySelectorAll('[data-field] input, [data-field] select, [data-field] textarea').forEach(c =>
                     data[c.name] = c.type === 'checkbox' ? (c.checked ? '1' : '0') : c.value);
                 const result = await call(row.dataset.base,'PATCH',data);
                 editing.values = result.values;
@@ -226,14 +226,14 @@
             const state = await call(editing.row.dataset.base + '/lock');
             if (!state.owned) {
                 editing.row.querySelector('[data-lock]').textContent = state.editor ? 'Locked by ' + state.editor : 'Editing lock released';
-                editing.row.querySelectorAll('[data-field] input, [data-field] select').forEach(c => c.disabled = true);
+                editing.row.querySelectorAll('[data-field] input, [data-field] select, [data-field] textarea').forEach(c => c.disabled = true);
                 editing.row.querySelector('[data-save]').disabled = true;
                 throw new Error('Editing lock lost. Draft remains visible; cancel and reopen to edit. ' + (state.editor ? 'Locked by ' + state.editor : ''));
             }
         } catch (e) {
             if (editing) {
                 editing.row.querySelector('[data-lock]').textContent = 'Read only — lock could not be retained';
-                editing.row.querySelectorAll('[data-field] input, [data-field] select').forEach(c => c.disabled = true);
+                editing.row.querySelectorAll('[data-field] input, [data-field] select, [data-field] textarea').forEach(c => c.disabled = true);
                 editing.row.querySelector('[data-save]').disabled = true;
             }
             error(e);
@@ -272,7 +272,7 @@
     });
     window.addEventListener('pageshow',event => {
         if (event.persisted && editing) {
-            editing.row.querySelectorAll('input,select,button[data-save]').forEach(c => c.disabled = true);
+            editing.row.querySelectorAll('input,select,textarea,button[data-save]').forEach(c => c.disabled = true);
             error(new Error('Returned to an old editing page. Reload before editing.'));
         }
     });
