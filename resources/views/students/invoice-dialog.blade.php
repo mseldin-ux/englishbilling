@@ -37,6 +37,7 @@
             <div data-invoice-email-fields hidden>
                 <input type="hidden" name="email_previewed" value="1">
                 <input type="hidden" name="email_is_html" value="0">
+                @include('students.invoice-template-select')
                 <p>From: <span data-email-from>{{ auth()->user()->email ?: 'No email in your user profile' }}</span><br>
                     To: <span data-email-to>{{ ($student->sponsored ? $student->sponsor_email : $student->emailaddr) ?: 'No recipient email recorded' }}</span><br>
                     Bcc: financeteam@cgms.edu</p>
@@ -44,7 +45,7 @@
                 <label>Message <textarea name="email_message" rows="6" maxlength="20000"></textarea></label>
                 <p class="hint" data-email-format></p>
                 <button type="button" data-refresh-email-preview>Refresh from template</button>
-                <p class="hint">This is an editable preview of the <a href="{{ route('templates.edit', \App\Billing\InvoiceEmail::KEY) }}" target="_blank" rel="noopener">invoice email template</a>.
+                <p class="hint">This is an editable preview of the selected invoice email template.
                     Only {invoice_id} waits until the invoice is saved. If you change invoice details after preparing the preview, refresh from the template or update the message yourself.</p>
                 <p class="hint">Uses the saved sponsor email for sponsored learners; otherwise uses the saved learner email. Separate multiple addresses with commas. Only the send date is recorded; later bounces are handled through the sender's mailbox.</p>
             </div>
@@ -63,6 +64,7 @@
                 @csrf
                 <input type="hidden" name="email_previewed" value="1">
                 <input type="hidden" name="email_is_html" value="0">
+                @include('students.invoice-template-select')
                 <p>From: <span data-email-from>{{ auth()->user()->email ?: 'No email in your user profile' }}</span><br>
                     To: <span data-email-to>{{ ($student->sponsored ? $student->sponsor_email : $student->emailaddr) ?: 'No recipient email recorded' }}</span><br>
                     Bcc: financeteam@cgms.edu</p>
@@ -70,7 +72,7 @@
                 <label>Message <textarea name="email_message" rows="6" maxlength="20000" required></textarea></label>
                 <p class="hint" data-email-format></p>
                 <button type="button" data-refresh-email-preview>Refresh from template</button>
-                <p class="hint">This editable preview uses saved invoice values. Edit it for this email, or change the <a href="{{ route('templates.edit', \App\Billing\InvoiceEmail::KEY) }}" target="_blank" rel="noopener">shared invoice email template</a>.
+                <p class="hint">This editable preview uses the selected template and saved invoice values. Edit it for this email.
                     The attached stored PDF is unchanged.</p>
                 <button>Email stored PDF</button><span class="form-status" role="status"></span>
             </form>

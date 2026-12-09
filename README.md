@@ -765,9 +765,16 @@ Nav link for records level and up.
   template remains plain text. **Reset** restores the original plain text.
 - Changes apply to future drafts/sends. Workflow emails keep a copy of their
   sent text; invoice emails record only the send date.
-- **Invoice email** supplies the editable subject/message defaults in the
-  invoice dialog. It supports learner, invoice, enrollment program/stage, and
-  logged-in sender fields; its editor lists all supported placeholders.
+- Admins can create, edit and delete named invoice email templates under
+  **Email Templates → Invoice email templates**. At least one must remain.
+  The existing invoice template is preserved as **Default invoice**; it is
+  initially selected while present, otherwise the first template by name is
+  selected. Staff can choose any template when sending. Templates support the
+  existing invoice placeholders and plain text or HTML.
+- Deploy this change with a database backup and the additive migration
+  `php artisan migrate --path=database/migrations/2026_12_09_000001_add_invoice_template_names.php --force`.
+  Clear/rebuild Laravel's route cache and clear compiled views after deploying.
+  The migration preserves the existing invoice subject, body, and HTML setting.
 
 ### Delivery, retries and the scheduler
 
@@ -886,9 +893,10 @@ generic filenames and contents; current views use the new identifier.
 
 Select **Email the stored invoice PDF after creating it** to include a message.
 The invoice/PDF is committed first, then its exact stored bytes are emailed.
-Set the shared defaults under **Email Templates → Invoice email**. Both subject
+Admins manage choices under **Email Templates → Invoice email templates**. Select
+a template when preparing either a new or an existing invoice. Both subject
 and message can be customized per send, including retries/resends, without
-changing the shared template. Placeholders such as `{learner_first_name}`,
+changing the saved template. Placeholders such as `{learner_first_name}`,
 `{invoice_reference}`, `{invoice_amount}`, `{invoice_due_date}`, and
 `{sender_name}` are filled into an editable subject/message preview when email
 is selected or an existing invoice's email panel is opened. New invoices use
@@ -901,10 +909,11 @@ braces in learner data or custom text are preserved. **Refresh from template**
 rebuilds the preview using current values and asks before replacing edited email
 text. Changing invoice details does not overwrite that text: a notice asks staff
 to refresh or update the message themselves. Refresh also picks up changes to
-the shared template, including its plain-text or HTML format. For an HTML
+the selected template, including its plain-text or HTML format. Switching
+templates also asks before replacing edited text; cancelling retains it. For an HTML
 template, the per-send message is editable HTML source; its plain-text version
-is generated when sent. The template editor still rejects unknown placeholders
-and supports sample previews/reset. Saved invoice metadata may differ from an
+is generated when sent. The template editor rejects unknown placeholders.
+Saved invoice metadata may differ from an
 older stored PDF if that metadata was subsequently edited.
 From and Reply-To use the logged-in user's profile email. For sponsored
 learners, new and resent invoice emails go to the saved sponsor email;
@@ -1575,3 +1584,9 @@ php artisan serve --host=127.0.0.1 --port=8001 * serve locally
 php artisan route:clear * clear cached routes
 php artisan view:clear * clear cached views
 php artisan route:list --name=enrollments * example, show that a route called enrollments is known
+
+php artisan down &&
+php artisan migrate --path=database/migrations/2026_12_09_000001_add_invoice_template_names.php --force &&
+php artisan view:clear &&
+php artisan route:cache &&
+php artisan up

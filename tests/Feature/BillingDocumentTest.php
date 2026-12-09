@@ -252,6 +252,7 @@ class BillingDocumentTest extends TestCase
     public function test_invoice_template_editor_and_invoice_drafts_use_saved_subject_and_message(): void
     {
         Mail::fake();
+        auth()->user()->forceFill(['is_admin' => true])->save();
         $url = '/email-templates/'.InvoiceEmail::KEY;
         $subject = 'Invoice {invoice_reference} for {learner_name}';
         $body = "Dear {learner_first_name},\nAmount: \${invoice_amount}\nDue: {invoice_due_date}\nBalance: \${balance}\n{sender_name}";
@@ -356,6 +357,7 @@ class BillingDocumentTest extends TestCase
         $this->postJson($this->invoiceUrl('email'), [
             'email_subject' => 'Invoice {unknown_subject}', 'email_message' => 'Hello {unknown_body}',
         ])->assertUnprocessable()->assertJsonValidationErrors(['email_subject', 'email_message']);
+        auth()->user()->forceFill(['is_admin' => true])->save();
         $this->put('/email-templates/'.InvoiceEmail::KEY, [
             'subject' => 'Invoice {unknown_subject}', 'body' => 'Hello {unknown_body}',
         ])->assertSessionHasErrors(['subject', 'body']);

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Billing\InvoiceEmail;
 use App\Workflows\EmailTemplates;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -13,6 +14,9 @@ class EmailTemplateController extends Controller
     {
         $templates = [];
         foreach (EmailTemplates::definitions() as $key => $definition) {
+            if ($key === InvoiceEmail::KEY) {
+                continue;
+            }
             $templates[] = ['definition' => $definition, 'template' => EmailTemplates::get($key)->load('editor')];
         }
 
@@ -21,6 +25,10 @@ class EmailTemplateController extends Controller
 
     public function edit(Request $request, string $key)
     {
+        if ($key === InvoiceEmail::KEY) {
+            abort_unless($request->user()->is_admin, 403);
+            InvoiceEmail::templates()->where('key', $key)->firstOrFail();
+        }
         $definition = $this->definition($key);
         $template = EmailTemplates::get($key)->load('editor');
         $subject = (string) old('subject', $request->session()->get('preview.subject', $template->subject));
@@ -36,6 +44,10 @@ class EmailTemplateController extends Controller
 
     public function update(Request $request, string $key)
     {
+        if ($key === InvoiceEmail::KEY) {
+            abort_unless($request->user()->is_admin, 403);
+            InvoiceEmail::templates()->where('key', $key)->firstOrFail();
+        }
         $this->definition($key);
         $data = $request->validate([
             'subject' => ['required', 'string', 'max:255'],

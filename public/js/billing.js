@@ -35,6 +35,7 @@
         input.form.querySelector('[data-invoice-email-fields]').hidden = !input.checked;
         input.form.elements.email_message.required = input.checked;
         input.form.elements.email_subject.required = input.checked;
+        input.form.elements.invoice_template_id.required = input.checked;
     }
 
     function status(form, text, error = false) {
@@ -77,10 +78,16 @@
         return result;
     }
 
-    async function prepareInvoiceEmail(form) {
+    async function prepareInvoiceEmail(form, switching = false) {
         if (form.dataset.saving) return;
-        if (form.dataset.emailEdited && !confirm('Replace your edited email with a fresh preview from the template?')) return;
+        const selector = form.elements.invoice_template_id;
+        const previous = form.dataset.emailTemplateId;
+        if (form.dataset.emailEdited && !confirm('Replace your edited email with a fresh preview from the template?')) {
+            if (switching && previous) selector.value = previous;
+            return;
+        }
         const data = form.dataset.invoiceId ? { invoice_id: form.dataset.invoiceId } : changedData(form);
+        data.invoice_template_id = selector.value;
         const restore = lockControls([...form.elements]);
         form.dataset.saving = '1';
         status(form, 'Preparing email preview...');
@@ -94,6 +101,7 @@
             form.querySelector('[data-email-from]').textContent = preview.from || 'No email in your user profile';
             form.querySelector('[data-email-to]').textContent = preview.to || 'No recipient email recorded';
             form.dataset.emailPreviewReady = '1';
+            form.dataset.emailTemplateId = selector.value;
             delete form.dataset.emailEdited;
             delete form.dataset.emailPreviewStale;
             status(form, 'Email preview ready. You can edit the subject and message.');
@@ -103,6 +111,7 @@
                 dialog.showModal();
             }
         } catch (error) {
+            if (switching && previous) selector.value = previous;
             status(form, `Unable to prepare the email preview. ${error.message}`, true);
         } finally {
             delete form.dataset.saving;
@@ -244,6 +253,9 @@
 
     document.addEventListener('change', event => {
         const input = event.target;
+        if (input.name === 'invoice_template_id' && input.form?.dataset.emailPreviewUrl) {
+            if (input.form.dataset.emailPreviewReady) prepareInvoiceEmail(input.form, true);
+        }
         if (input.name === 'email_invoice') {
             toggleInvoiceEmail(input);
             if (input.checked && !input.form.dataset.emailEdited
@@ -407,6 +419,7 @@
                         delete form.dataset.emailPreviewReady;
                         delete form.dataset.emailEdited;
                         delete form.dataset.emailPreviewStale;
+                        delete form.dataset.emailTemplateId;
                         toggleInvoiceEmail(form.elements.email_invoice);
                     }
                 }

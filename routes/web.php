@@ -8,6 +8,7 @@ use App\Http\Controllers\DocumentController;
 use App\Http\Controllers\DocumentTemplateController;
 use App\Http\Controllers\EmailTemplateController;
 use App\Http\Controllers\EnrollmentController;
+use App\Http\Controllers\InvoiceTemplateController;
 use App\Http\Controllers\FinalGradesController;
 use App\Http\Controllers\FormsController;
 use App\Http\Controllers\LockController;
@@ -99,6 +100,7 @@ Route::middleware(['auth', 'user-access', 'staff-session'])->group(function () {
     Route::put('/admin/workflow-settings', [WorkflowSettingsController::class, 'update'])->middleware('admin')->name('workflows.settings.update');
     Route::get('/workflows/{workflow}', [WorkflowController::class, 'show'])->where('workflow', '[a-z0-9-]+')->name('workflows.show');
     Route::get('/email-templates', [EmailTemplateController::class, 'index'])->name('templates.index');
+    Route::resource('invoice-templates', InvoiceTemplateController::class)->except('show')->middleware('admin');
     Route::get('/email-templates/{key}', [EmailTemplateController::class, 'edit'])->name('templates.edit');
     Route::put('/email-templates/{key}', [EmailTemplateController::class, 'update'])->name('templates.update');
     Route::get('/forms/final-grades/create', [FinalGradesController::class, 'create'])->name('forms.grades.create');

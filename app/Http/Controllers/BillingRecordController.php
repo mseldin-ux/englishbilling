@@ -53,7 +53,8 @@ class BillingRecordController extends Controller
 
         return view('students.records', ['student' => $student, 'kind' => $kind,
             'records' => $records, 'summary' => $kind === 'transactions' ? Ledger::summary($records) : [],
-            'types' => BillingRules::TYPES, 'allocations' => $allocations]);
+            'types' => BillingRules::TYPES, 'allocations' => $allocations,
+            'invoiceTemplates' => $kind === 'invoices' ? InvoiceEmail::templates()->get(['id', 'invoice_name']) : collect()]);
     }
 
     public function store(Request $request, Student $student, string $kind)
@@ -235,10 +236,12 @@ class BillingRecordController extends Controller
     {
         $data = $request->validate([
             'invoice_id' => ['sometimes', 'nullable', 'integer', 'min:1'],
+            'invoice_template_id' => ['sometimes', 'nullable', 'integer', 'min:1'],
             ...$this->rules('invoices', false),
         ]);
         $allocationStageIds = array_column($data['allocations'] ?? [], 'stage_enrollment_id');
-        unset($data['allocations']);
+        $templateId = $data['invoice_template_id'] ?? null;
+        unset($data['allocations'], $data['invoice_template_id']);
         if (! empty($data['invoice_id'])) {
             $record = Invoice::where('student_id', $student->id)->select(Invoice::METADATA_COLUMNS)->findOrFail($data['invoice_id']);
         } else {
@@ -247,7 +250,13 @@ class BillingRecordController extends Controller
             $record->forceFill(EnrollmentAttribution::data($student, $data));
             $record->datesent ??= now();
         }
-        $message = EmailTemplates::render(InvoiceEmail::KEY, InvoiceEmail::variables($student, $record, $request->user(), $allocationStageIds));
+        $template = $templateId
+            ? InvoiceEmail::templates()->find($templateId)
+            : InvoiceEmail::templates()->first();
+        if (! $template) {
+            throw ValidationException::withMessages(['invoice_template_id' => 'This invoice template is unavailable. Reload the invoice list and choose an available template.']);
+        }
+        $message = EmailTemplates::render(InvoiceEmail::KEY, InvoiceEmail::variables($student, $record, $request->user(), $allocationStageIds), $template);
 
         return response()->json(['subject' => $message['subject'], 'text' => $message['text'],
             'source' => $message['source'], 'is_html' => $message['is_html'],
@@ -293,7 +302,11 @@ class BillingRecordController extends Controller
         if ($record->invoice_file === null || $record->invoice_file === '') {
             throw ValidationException::withMessages(['email' => 'This invoice has no stored PDF to email.']);
         }
-        $template = EmailTemplates::get(InvoiceEmail::KEY)->replicate();
+        $savedTemplate = InvoiceEmail::templates()->first();
+        if (! $savedTemplate) {
+            throw ValidationException::withMessages(['email' => 'No invoice template is available. Ask an administrator to create one.']);
+        }
+        $template = $savedTemplate->replicate();
         $template->forceFill(['subject' => $data['email_subject'] ?? $template->subject, 'body' => $data['email_message'],
             'is_html' => $data['email_is_html'] ?? $template->is_html]);
         $previewed = $request->boolean('email_previewed');

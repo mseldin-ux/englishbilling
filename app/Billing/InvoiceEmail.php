@@ -2,6 +2,7 @@
 
 namespace App\Billing;
 
+use App\Models\EmailTemplate;
 use App\Models\Invoice;
 use App\Models\Student;
 use App\Models\StudentEnrollment;
@@ -13,6 +14,12 @@ use Illuminate\Support\Facades\DB;
 final class InvoiceEmail
 {
     public const KEY = 'invoice-email';
+
+    public static function templates()
+    {
+        return EmailTemplate::whereNotNull('invoice_name')->orderByRaw('CASE WHEN `key` = ? THEN 0 ELSE 1 END', [self::KEY])
+            ->orderBy('invoice_name')->orderBy('id');
+    }
 
     public static function definition(): TemplateDefinition
     {

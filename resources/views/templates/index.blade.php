@@ -1,6 +1,9 @@
 @extends('layouts.app')
 @section('content')
 <h2>Email Templates</h2>
+@if(auth()->user()->is_admin)
+    <p><a href="{{ route('invoice-templates.index') }}">Invoice email templates</a></p>
+@endif
 <p class="hint">These templates are used for invoice emails and workflow emails (and attached PDF letters). Editing a template affects future email drafts and sends;
     emails already sent are not changed.</p>
 <table class="forms-table">
