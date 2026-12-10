@@ -19,6 +19,25 @@
             <input name="transaction_type" value="{{ $filters['transaction_type'] ?? '' }}">
         </label>
         <label>Cohort <input name="cohort" value="{{ $filters['cohort'] ?? '' }}"></label>
+        <label>IG name <input name="ig_name" value="{{ $filters['ig_name'] ?? '' }}"></label>
+        <label>PA name <input name="pa_name" value="{{ $filters['pa_name'] ?? '' }}"></label>
+        <label>Type of school
+            <select name="school_type"><option value="">All</option>
+                <option value="unknown" @selected(($filters['school_type'] ?? '') === 'unknown')>Not specified</option>
+                @foreach(\App\Billing\StudentFields::SCHOOL_TYPES as $type)
+                    <option value="{{ $type }}" @selected(($filters['school_type'] ?? '') === $type)>{{ ucfirst($type) }}</option>
+                @endforeach
+            </select>
+        </label>
+        @foreach(['comp_college' => 'College degree', 'self_directed' => 'Self Directed', 'sponsored' => 'Sponsored'] as $field => $label)
+            <label>{{ $label }}
+                <select name="{{ $field }}"><option value="">All</option>
+                    <option value="1" @selected(($filters[$field] ?? '') === '1')>Yes</option>
+                    <option value="0" @selected(($filters[$field] ?? '') === '0')>No</option>
+                    <option value="unknown" @selected(($filters[$field] ?? '') === 'unknown')>Not specified</option>
+                </select>
+            </label>
+        @endforeach
         <label>Program (including history)
             <select name="program_id"><option value="">All</option>
                 @foreach(\App\Models\Program::orderBy('id')->get() as $searchProgram)

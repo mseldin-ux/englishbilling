@@ -35,7 +35,7 @@ final class RecordsSearch
             $type = self::fields()[$filter['field']][1];
             $matches = match ($type) {
                 'integer', 'date', 'datetime' => ['exact', 'range', 'blank'],
-                'nullable_boolean', 'access_status' => ['exact', 'blank'],
+                'nullable_boolean', 'access_status', 'choice' => ['exact', 'blank'],
                 default => ['contains', 'exact', 'blank'],
             };
             if (! in_array($filter['match'], $matches, true)) {
@@ -44,7 +44,7 @@ final class RecordsSearch
             if ($filter['match'] === 'blank') {
                 continue;
             }
-            if (in_array($type, ['nullable_boolean', 'access_status'], true)
+            if (in_array($type, ['nullable_boolean', 'access_status', 'choice'], true)
                 && ($filter['value'] ?? null) === null) {
                 continue;
             }
@@ -53,6 +53,7 @@ final class RecordsSearch
                 'date', 'datetime' => ['date_format:Y-m-d'],
                 'access_status' => ['integer', 'exists:student_access_statuses,id'],
                 'nullable_boolean' => ['in:0,1'],
+                'choice' => ['string', Rule::in(self::fields()[$filter['field']][2])],
                 default => ['string', 'max:255'],
             };
             validator(['filters' => [$index => $filter]], [
@@ -73,9 +74,9 @@ final class RecordsSearch
         foreach ($filters as $filter) {
             $field = $filter['field'];
             $type = self::fields()[$field][1];
-            if ($filter['match'] === 'blank' || (in_array($type, ['nullable_boolean', 'access_status'], true)
+            if ($filter['match'] === 'blank' || (in_array($type, ['nullable_boolean', 'access_status', 'choice'], true)
                 && ($filter['value'] ?? null) === null)) {
-                in_array($type, ['text', 'textarea'], true)
+                in_array($type, ['text', 'textarea', 'choice'], true)
                     ? $query->where(fn ($q) => $q->whereNull($field)->orWhere($field, ''))
                     : $query->whereNull($field);
             } elseif (in_array($type, ['date', 'datetime'], true)) {

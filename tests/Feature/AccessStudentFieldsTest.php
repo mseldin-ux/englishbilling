@@ -111,7 +111,7 @@ class AccessStudentFieldsTest extends TestCase
         $response = $this->get('/detail/'.$student->id)->assertOk()->assertSee('2026-11-04T13:14:15', false)
             ->assertDontSee('2026-11-04T13:14:15.123456', false);
         foreach (BillingTables::STUDENT_ADDITIONS as $field) {
-            $this->assertSame(1, substr_count($response->getContent(), 'name="'.$field.'"'));
+            $this->assertSame(1, substr_count($response->getContent(), 'id="student-field-'.$field.'"'));
         }
         $this->withHeader('X-Student-Lock', $response->viewData('editLock')['token']);
         $this->save($student, ['phone2' => '555-0102'])->assertOk();

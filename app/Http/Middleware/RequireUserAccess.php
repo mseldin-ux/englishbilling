@@ -23,6 +23,9 @@ class RequireUserAccess
         if ($request->routeIs('plans.*') && ! $user->canManagePaymentPlans()) {
             abort(403, 'Your user level does not allow access to payment-plan templates.');
         }
+        if ($request->routeIs('invoice-templates.*') && ! $user->canManageInvoiceTemplates()) {
+            abort(403, 'Your user level does not allow management of invoice templates.');
+        }
 
         return $next($request);
     }

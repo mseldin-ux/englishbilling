@@ -18,10 +18,10 @@ class User extends Authenticatable
     use HasFactory, Notifiable;
 
     public const LEVELS = [
-        'staff' => 'Staff',
+        'staff' => 'Senior Staff',
         'billing_no_reports' => 'Billing Staff (No Reports)',
-        'records' => 'records',
-        'forms' => 'forms',
+        'records' => 'Records',
+        'forms' => 'Forms',
     ];
 
     protected $attributes = ['access_level' => 'staff'];
@@ -42,6 +42,11 @@ class User extends Authenticatable
     }
 
     public function canManagePaymentPlans(): bool
+    {
+        return $this->is_admin || $this->access_level === 'staff';
+    }
+
+    public function canManageInvoiceTemplates(): bool
     {
         return $this->is_admin || $this->access_level === 'staff';
     }

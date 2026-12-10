@@ -304,7 +304,7 @@ class BillingRecordController extends Controller
         }
         $savedTemplate = InvoiceEmail::templates()->first();
         if (! $savedTemplate) {
-            throw ValidationException::withMessages(['email' => 'No invoice template is available. Ask an administrator to create one.']);
+            throw ValidationException::withMessages(['email' => 'No invoice template is available. Ask an administrator or Senior Staff member to create one.']);
         }
         $template = $savedTemplate->replicate();
         $template->forceFill(['subject' => $data['email_subject'] ?? $template->subject, 'body' => $data['email_message'],

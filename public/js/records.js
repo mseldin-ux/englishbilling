@@ -45,13 +45,13 @@
             if (match.value === 'blank') return;
             const type = searchFields[field.value][1];
             function control(key, caption) {
-                const select = type === 'nullable_boolean' || type === 'access_status';
+                const select = ['nullable_boolean', 'access_status', 'choice'].includes(type);
                 const input = document.createElement(select ? 'select' : 'input');
                 input.name = `filters[${index}][${key}]`;
                 if (select) {
                     input.add(new Option('Empty (null)', ''));
-                    const options = type === 'access_status'
-                        ? statuses.map(s => [s.id, s.status]) : [[1, 'True'], [0, 'False']];
+                    const options = type === 'access_status' ? statuses.map(s => [s.id, s.status])
+                        : type === 'choice' ? searchFields[field.value][2].map(value => [value, value]) : [[1, 'True'], [0, 'False']];
                     for (const [value, text] of options) input.add(new Option(text, value));
                 } else {
                     input.type = ['date', 'datetime'].includes(type) ? 'date' : type === 'integer' ? 'number' : 'text';
@@ -70,7 +70,7 @@
             match.replaceChildren();
             const options = ['date', 'datetime', 'integer'].includes(type)
                 ? [['exact', 'Equals'], ['range', 'Range (inclusive)'], ['blank', 'Empty (null)']]
-                : ['nullable_boolean', 'access_status'].includes(type)
+                : ['nullable_boolean', 'access_status', 'choice'].includes(type)
                     ? [['exact', 'Equals'], ['blank', 'Empty (null)']]
                     : [['contains', 'Contains'], ['exact', 'Exact'], ['blank', 'Blank / not specified']];
             for (const [value, text] of options) match.add(new Option(text, value));
@@ -147,11 +147,11 @@
                 continue;
             }
             const type = field[1];
-            const control = document.createElement(type === 'access_status' ? 'select' : type === 'textarea' ? 'textarea' : 'input');
+            const control = document.createElement(['access_status', 'choice'].includes(type) ? 'select' : type === 'textarea' ? 'textarea' : 'input');
             control.name = name;
             control.setAttribute('aria-label', field[0]);
             if (control.tagName === 'SELECT') {
-                const options = type === 'access_status' ? statuses.map(s => [s.id,s.status]) : [[1,'Yes'],[0,'No']];
+                const options = type === 'access_status' ? statuses.map(s => [s.id,s.status]) : field[2].map(value => [value,value]);
                 for (const [value,label] of [['','Not specified'], ...options]) control.add(new Option(label,value));
             } else {
                 if (control.tagName === 'INPUT') control.type = type === 'date' ? 'date' : type === 'datetime' ? 'datetime-local' : 'text';

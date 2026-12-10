@@ -44,6 +44,12 @@ final class StudentSearch
             'payment_type' => ['nullable', 'string', 'max:255'],
             'transaction_type' => ['nullable', 'string', 'max:255'],
             'cohort' => ['nullable', 'string', 'max:255'],
+            'ig_name' => ['nullable', 'string', 'max:255'],
+            'pa_name' => ['nullable', 'string', 'max:255'],
+            'school_type' => ['nullable', Rule::in([...StudentFields::SCHOOL_TYPES, 'unknown'])],
+            'comp_college' => ['nullable', 'in:0,1,unknown'],
+            'self_directed' => ['nullable', 'in:0,1,unknown'],
+            'sponsored' => ['nullable', 'in:0,1,unknown'],
             'program_id' => ['nullable', 'integer', 'exists:programs,id'],
             'stage' => ['nullable', 'integer', 'between:1,3'],
             'start_from' => ['nullable', 'date_format:Y-m-d'],
@@ -166,6 +172,24 @@ final class StudentSearch
         foreach (['payment_type' => 'pmt_type', 'cohort' => 'cohort'] as $input => $field) {
             if (! empty($filters[$input])) {
                 $query->where($field, 'like', '%'.$filters[$input].'%');
+            }
+            foreach (['ig_name', 'pa_name'] as $field) {
+                if (($filters[$field] ?? '') !== '') {
+                    $escaped = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($filters[$field]));
+                    $query->whereRaw("LOWER(CAST({$field} AS CHAR)) LIKE ? ESCAPE '!'", ['%'.$escaped.'%']);
+                }
+            }
+            foreach (['comp_college', 'self_directed', 'sponsored'] as $field) {
+                if (($filters[$field] ?? '') !== '') {
+                    $filters[$field] === 'unknown'
+                        ? $query->whereNull($field)
+                        : $query->where($field, $filters[$field]);
+                }
+            }
+            if (($filters['school_type'] ?? '') !== '') {
+                $filters['school_type'] === 'unknown'
+                    ? $query->where(fn ($q) => $q->whereNull('school_type')->orWhere('school_type', ''))
+                    : $query->where('school_type', $filters['school_type']);
             }
         }
         if (! empty($filters['graduation_date'])) {

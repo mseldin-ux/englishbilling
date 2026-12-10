@@ -44,11 +44,47 @@ class InvoiceTemplatesTest extends TestCase
         $this->assertDatabaseHas('email_templates', ['id' => $extra->id]);
     }
 
-    public function test_only_admins_can_manage_invoice_templates_or_use_the_old_default_editor(): void
+    public function test_senior_staff_can_manage_invoice_templates_without_using_the_old_default_editor(): void
+    {
+        $staff = User::factory()->create(['access_level' => 'staff']);
+        $this->actingAs($staff);
+        $this->get('/email-templates')->assertOk()->assertSee('Invoice email templates');
+        $this->get('/invoice-templates')->assertOk();
+        $this->get('/invoice-templates/create')->assertOk();
+        $this->post('/invoice-templates', ['invoice_name' => 'Senior template', 'subject' => 'Invoice {invoice_id}',
+            'body' => 'Hello {learner_name}'])->assertSessionHasNoErrors();
+        $template = InvoiceEmail::templates()->where('invoice_name', 'Senior template')->firstOrFail();
+        $this->assertSame($staff->id, $template->updated_by);
+        $this->get('/invoice-templates/'.$template->id.'/edit')->assertOk();
+        $version = RecordVersion::of($template);
+        $this->put('/invoice-templates/'.$template->id, ['version' => $version,
+            'invoice_name' => 'Revised', 'subject' => 'Invoice {invoice_id}', 'body' => 'Updated {learner_name}'])
+            ->assertSessionHasNoErrors();
+        $this->assertSame('Revised', $template->fresh()->invoice_name);
+        $this->delete('/invoice-templates/'.$template->id, ['version' => $version])->assertSessionHasErrors('version');
+        $this->delete('/invoice-templates/'.$template->id, ['version' => RecordVersion::of($template->fresh())])
+            ->assertSessionHasNoErrors();
+        $this->assertDatabaseMissing('email_templates', ['id' => $template->id]);
+        $this->get('/email-templates/invoice-email')->assertForbidden();
+        $this->put('/email-templates/invoice-email', [])->assertForbidden();
+        $this->get('/users')->assertForbidden();
+    }
+
+    public function test_admin_flag_overrides_a_lower_stored_level_for_invoice_template_management(): void
+    {
+        $this->actingAs(User::factory()->create(['is_admin' => true, 'access_level' => 'forms']));
+        $this->get('/email-templates')->assertOk()->assertSee('Invoice email templates');
+        $this->get('/invoice-templates')->assertOk();
+    }
+
+    public function test_other_levels_cannot_manage_invoice_templates_or_use_the_old_default_editor(): void
     {
         $template = InvoiceEmail::templates()->firstOrFail();
-        foreach (array_keys(User::LEVELS) as $level) {
+        foreach (['billing_no_reports', 'records', 'forms'] as $level) {
             $this->actingAs(User::factory()->create(['access_level' => $level]));
+            if ($level !== 'forms') {
+                $this->get('/email-templates')->assertOk()->assertDontSee('Invoice email templates');
+            }
             $this->get('/invoice-templates')->assertForbidden();
             $this->get('/invoice-templates/create')->assertForbidden();
             $this->post('/invoice-templates', [])->assertForbidden();

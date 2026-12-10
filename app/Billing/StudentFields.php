@@ -2,8 +2,16 @@
 
 namespace App\Billing;
 
+use Illuminate\Validation\Rule;
+
 final class StudentFields
 {
+    public const PRONOUNS = ['he/him', 'she/her', 'they/them', 'ze/zir'];
+
+    public const SCHOOL_TYPES = ['private', 'public', 'charter', 'magnet'];
+
+    public const RECORD_CHECKBOXES = ['self_directed', 'comp_college', 'ec_overview', 'alternative_practicum', 'coaching'];
+
     public const GROUPS = [
         'Learner and contact information' => [
             'hasenrolled' => ['Has enrolled', 'checkbox'],
@@ -29,6 +37,7 @@ final class StudentFields
             'program_id' => ['Program', 'program'],
             'stid' => ['Student ID', 'text', 32],
             'gender' => ['Gender', 'text', 16],
+            'pronouns' => ['Pronouns', 'choice', self::PRONOUNS],
         ],
         'Payment and account information' => [
             'pif' => ['Paid in full', 'checkbox'],
@@ -56,10 +65,13 @@ final class StudentFields
             'extension_start_date' => ['Extension Start Date', 'date'],
             'in_group' => ['In group', 'checkbox'],
             'group_name' => ['Group name', 'text', 255],
+            'ig_name' => ['IG name (Instructional Guide)', 'text', 255],
+            'pa_name' => ['PA name (Practicum Advisor)', 'text', 255],
             'transferred' => ['Transferred', 'checkbox'],
         ],
         'Sponsor and notes' => [
             'sponsored' => ['Sponsored', 'checkbox'],
+            'school_type' => ['Type of school', 'choice', self::SCHOOL_TYPES],
             'sponsor_contact' => ['Sponsor contact', 'text', 255],
             'sponsor_full_address' => ['Sponsor full address', 'text', 255],
             'sponsor_email' => ['Sponsor email', 'text', 128],
@@ -75,20 +87,23 @@ final class StudentFields
             'practicum_hos_email' => ['HOS email', 'text', 255],
             'practicum_teacher_name' => ['Supervising teacher name', 'text', 255],
             'practicum_teacher_contact' => ['Supervising teacher contact info', 'textarea'],
+            'self_directed' => ['Self Directed', 'nullable_boolean'],
+            'alternative_practicum' => ['Alternative practicum', 'nullable_boolean'],
+            'coaching' => ['Coaching', 'nullable_boolean'],
             'practicum_notes' => ['Practicum notes', 'textarea'],
         ],
     ];
 
     public const ACCESS_FIELDS = [
         'maiden_name' => ['Maiden Name', 'text', 255],
-        'birth_date' => ['Birth Date', 'date'],
+        'birth_date' => ['Birthday', 'date'],
         'address_line_2' => ['Address Line 2', 'text', 255],
         'access_status_code' => ['Records Status (Access)', 'access_status'],
         'access_change_date' => ['Access Change Date', 'datetime'],
         'self_pay' => ['Self Pay', 'nullable_boolean'],
         'combination_payment' => ['Combination Payment', 'nullable_boolean'],
-        'self_directed' => ['Self Directed', 'nullable_boolean'],
-        'comp_college' => ['Comp College', 'nullable_boolean'],
+        'comp_college' => ['College degree', 'nullable_boolean'],
+        'ec_overview' => ['EC Overview', 'nullable_boolean'],
         'associate' => ['Associate', 'text', 255],
     ];
 
@@ -107,8 +122,11 @@ final class StudentFields
         'sponsored' => 'Marks the learner as sponsored. Sponsor contact and email are required when saving the detailed record.',
         'self_pay' => 'Records that the learner is self-paying; this is independent of the sponsorship and paid-in-full flags.',
         'combination_payment' => 'Records a combination payment arrangement; this is independent of the other payer flags.',
-        'self_directed' => 'Records the Self Directed flag; it does not change the learner’s program or delivery method.',
-        'comp_college' => 'Records the Comp College flag from student records; it does not automatically change billing or program information.',
+        'self_directed' => 'Checked means the learner does not have a supervising teacher.',
+        'comp_college' => 'Checked means the learner has a bachelor’s degree.',
+        'ec_overview' => 'Checked means the learner has taken the EC Overview course.',
+        'alternative_practicum' => 'Checked means the learner needs an alternative practicum.',
+        'coaching' => 'Checked means the learner needs coaching.',
     ];
 
     public static function rules(): array
@@ -124,6 +142,7 @@ final class StudentFields
                     'money' => ['sometimes', 'nullable', ...BillingRules::money()],
                     'program' => ['sometimes', 'nullable', 'integer', 'exists:programs,id'],
                     'flag' => ['sometimes', 'nullable', 'integer', 'between:0,65535'],
+                    'choice' => ['sometimes', 'nullable', 'string', Rule::in($field[2])],
                     default => ['sometimes', 'nullable', 'string', 'max:'.($field[2] ?? 65535)],
                 };
             }

@@ -18,9 +18,9 @@
             @endforeach
         </select>
     </label>
-    <p>Staff can use billing and reports. Billing Staff (No Reports) can use billing but not reports or global payment-plan templates.
-        The records level can view, search, copy, create, and edit only the approved Access student fields, and use forms.
-        The forms level can only view, create, and edit forms.
+    <p>Senior Staff can use billing and reports and manage invoice templates. Billing Staff (No Reports) can use billing but not reports or global payment-plan templates.
+        The Records level can view, search, copy, create, and edit only the approved student records fields, and use forms and workflows.
+        The Forms level can only view, create, and edit forms.
         Admins have full access, including user management and lock recovery.</p>
     <button type="submit">Save</button>
     <a href="{{ route('users.index') }}">Cancel</a>

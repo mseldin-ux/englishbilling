@@ -182,7 +182,8 @@ class UserLevelsTest extends TestCase
     {
         $admin = User::factory()->create(['is_admin' => true]);
         $this->actingAs($admin);
-        $this->get('/users/create')->assertOk()->assertSee('Billing Staff (No Reports)')->assertSee('records');
+        $this->get('/users/create')->assertOk()->assertSee('Senior Staff')->assertSee('Billing Staff (No Reports)')
+            ->assertSee('Records')->assertSee('Forms');
         foreach (['records', 'billing_no_reports'] as $level) {
             $this->post('/users', [
                 'username' => $level, 'name' => 'Synthetic', 'level' => $level,

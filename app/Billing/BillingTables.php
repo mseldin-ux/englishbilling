@@ -28,6 +28,7 @@ final class BillingTables
         'combination_payment', 'self_directed', 'comp_college', 'access_status_code',
         'practicum_address', 'practicum_hos_name', 'practicum_hos_phone', 'practicum_hos_email',
         'practicum_teacher_name', 'practicum_teacher_contact', 'practicum_notes',
+        'ec_overview', 'pronouns', 'ig_name', 'pa_name', 'school_type', 'alternative_practicum', 'coaching',
     ];
 
     public const MONEY = [

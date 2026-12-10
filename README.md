@@ -40,7 +40,7 @@ Implemented:
   configuration, and enrollment-aware financial reporting.
 
 All eight reports are implemented. Rebuilt Prepays still requires accounting
-acceptance; production deployment is not implemented.
+acceptance, and deployment and cutover require the owner's approval.
 Document rendering is implemented but still needs broader owner-approved
 visual/content comparisons. This is a development milestone, not a production
 cutover.
@@ -59,7 +59,7 @@ type, inclusive customer/Our Date ranges, and signed amount ranges. All
 criteria must match the same transaction. Results include archived and
 non-enrolled learners.
 
-Staff and Billing Staff (No Reports) have these billing features. `/users` and
+Senior Staff and Billing Staff (No Reports) have these billing features. `/users` and
 `/admin/locks` are restricted to admins. Student balance is computed, not directly editable. New invoice
 links must belong to the learner; the known imported cross-student link can
 remain during unrelated edits.
@@ -127,12 +127,15 @@ Admins assign one of five levels in **Users**:
 | Level | Access |
 | --- | --- |
 | Admin | All billing, reports, user management, lock recovery, and Workflow Settings |
-| Staff | Existing full billing and report access, without admin functions |
+| Senior Staff | Full billing and report access and invoice-template management, without admin functions |
 | Billing Staff (No Reports) | Billing access without report pages/CSV exports or global payment-plan template management |
-| records | Approved Access student fields: view, search, copy, create, and edit; no billing-only fields or deletion. Also Forms and Workflows (staff stages except Finance clearance) |
-| forms | Forms only: create, edit, submit, and download forms; learner type-ahead shows name, cohort, and User ID only |
+| Records | Approved student records fields: view, search, copy, create, and edit; no billing-only fields or deletion. Also Forms and Workflows (staff stages except Finance clearance) |
+| Forms | Forms only: create, edit, submit, and download forms; learner type-ahead shows name, cohort, and User ID only |
 
-Only Admin and Staff may create, edit, or delete transactions over 30 calendar
+These are labels, not numbered levels. The stored role values remain `staff`,
+`billing_no_reports`, `records`, and `forms`; admin access is a separate flag.
+
+Only Admin and Senior Staff may create, edit, or delete transactions over 30 calendar
 days old, or delete an invoice when doing so would unlink such transactions.
 Age uses Our Date (processed date), falling back to Customer Date when Our Date
 is missing. Exactly 30 days is allowed; if both dates are missing, the
@@ -144,7 +147,7 @@ Reports list applicable data-validation errors together and do not produce
 partial results. Some dependent checks may require correcting earlier errors
 before they can be evaluated.
 
-Existing users retain their previous access. The **records** level uses the
+Existing users retain their previous access. The **Records** level uses the
 dedicated Student Records workspace only. Its server-side field whitelist covers
 the approved Access fields (excluding userid), both phone slots, and both labels.
 Billing screens, documents, reports, user management, and lock recovery are denied.
@@ -153,9 +156,9 @@ Changing a user's level releases their existing editing leases; old pages cannot
 continue saving with those tokens. Admin status overrides the staff tier, and
 the existing last-admin protection remains in effect.
 
-Default home views: Admin retains the billing foundation page; Staff and Billing
-Staff (No Reports) redirect to Browse; records users redirect to Student Records;
-forms users redirect to Forms. Every level sees a **Forms** navigation link.
+Default home views: Admin retains the billing foundation page; Senior Staff and Billing
+Staff (No Reports) redirect to Browse; Records users redirect to Student Records;
+Forms users redirect to Forms. Every level sees a **Forms** navigation link.
 For billing users, **Brief Records View** appears immediately after **Create an
 AL** in navigation. Records-only users retain the **Student Records** link.
 Billing Staff (No Reports) cannot open or modify global `/paymentplans` templates,
@@ -172,13 +175,16 @@ The collapsible **Additional student records information (Access)** section has:
 
 - `maiden_name`, `birth_date`, `address_line_2`
 - `access_status_code`, `access_change_date`
-- `self_pay`, `combination_payment`, `self_directed`, `comp_college`
+- `self_pay`, `combination_payment`, `comp_college` (College degree), `ec_overview`
 - `associate`
 
-All new fields are nullable. The four new boolean fields explicitly allow
-Not specified / Yes / No. Birth date uses a calendar date; Access change date
-stores date/time and is not automatically changed on save. Source labels
-Comp College and Associate are retained without assigning additional meanings.
+Birthday uses the existing `birth_date` calendar date field; Access change date
+stores date/time and is not automatically changed on save. College degree reuses
+`comp_college` and indicates a bachelor's degree. EC Overview indicates the learner
+has taken that course. Self Directed is in Practicum Internship Info and means
+the learner does not have a supervising teacher. Associate retains its source label.
+These checkbox fields can be null in stored data. Brief Records saves unchecked
+checkboxes as No; the detailed view leaves unchanged fields untouched.
 
 `access_status_code` references `student_access_statuses`:
 
@@ -285,7 +291,7 @@ the older workflow cannot safely represent them.
   in a different stage**. Staff must select a stage for the same certificate and
   give a reason, which is recorded in history. Normal transitions still follow
   the agreed next-program link; no old stage or financial record is erased.
-- Staff, Billing Staff (No Reports), and admins edit this section with the
+- Senior Staff, Billing Staff (No Reports), and admins edit this section with the
   existing student-wide lock and stale-version protection. Records users see
   only a read-only current-stage summary in their table/form; they cannot
   access enrollment controls or financial data.
@@ -433,11 +439,15 @@ local MySQL source/destination connections.
 - `director_team_email`
 - `course_completion_survey_url`, `employer_survey_url` and
   `employment_form_url` (500 characters)
+- `staged`, `certleading`, `nextprog` and `certificate_program_id` for stage
+  sequences and certificate eligibility
 
-The last four are edited on **Workflow Settings**. There is no program-editing
-screen yet, so `type` and `shortname` are populated directly in the database.
-Existing programs keep null values until populated. The Django snapshot
-importer excludes all of these columns from legacy comparisons.
+Admins create and edit programs under **Utilities → Manage programs and stage
+sequences** (`/admin/programs`). The email and URL fields can also be edited
+under **Workflow Settings**, subject to the shared-certificate rules described
+above. Existing programs may have null values; the stage-catalog migration
+initializes certificate eligibility for existing `type=cert` programs. The
+Django snapshot importer excludes these added columns from legacy comparisons.
 
 Programs are reference data maintained in Laravel after import. `billing:import
 --verify-only` allows edited codes and descriptions and newly added programs,
@@ -459,6 +469,17 @@ The detailed record's **Practicum Internship Info** section contains the existin
 School field, practicum address, head of school name, phone and email, supervising
 teacher name and contact information, and practicum notes. These fields are also
 editable, searchable and exportable in Student Records / Brief Records View.
+It also includes Self Directed, Alternative practicum, and Coaching checkboxes.
+Other learner fields include pronouns, instructional guide (IG) and practicum
+advisor (PA) names, and school type. Pronoun choices are he/him, she/her,
+they/them and ze/zir; an unspecified option is also available. New learner
+forms default to she/her; existing unspecified values remain unspecified unless
+edited. School type can be unspecified, private, public, charter or magnet.
+Browse and Student Records can search College degree, Self Directed, IG and PA
+names, school type, and sponsorship. Yes, No, and unspecified are separate search
+values. In Brief Records forms and inline rows an unchecked checkbox saves No,
+including previously unspecified values. The detailed view saves only changed
+fields, so untouched unspecified values remain unspecified.
 
 The table shows 40 rows per page with a compact 12-pixel font and faint grey
 gridlines separating rows and columns, similar to an Access datasheet. **User ID** is
@@ -470,15 +491,17 @@ combined with AND. Each condition can be removed. Text fields offer Contains,
 Exact, or Blank; Contains treats `%` and `_` as literal text. User ID and date
 fields offer Equals or inclusive Range, with number/date controls for both
 endpoints. Access change-date filtering uses calendar days including the entire
-end day. Boolean values offer True, False, and Empty (null); status values offer
-the named statuses and Empty (null). Search, pagination, copying, and downloads
-use the same conditions. **View** opens the dedicated form.
+end day. Boolean values offer True, False, and Empty (null); status and choice
+fields offer their named values and an empty option. Search, pagination,
+copying, and downloads use the same conditions. **View** opens the dedicated form.
 
 Records-only boolean controls are checkboxes in both table and form. Null is
 shown unchecked (with a null tooltip in the read-only table). Saving a complete
 records form/row writes unchecked booleans as false, even if previously null.
 Merely browsing/copying does not change nulls; partial API edits preserve
-unsubmitted fields. The billing forms retain their previous nullable controls.
+unsubmitted fields. The detailed billing form uses checkboxes for College degree,
+EC Overview, Self Directed, Alternative practicum, and Coaching; its other
+nullable Access booleans use Not specified / Yes / No controls.
 
 **Edit Row** acquires a student-wide lock and replaces that row's cells with
 edit controls. One row per page may be edited at a time. **Save** persists the
@@ -493,8 +516,8 @@ Navigation releases are best-effort with inactivity as the fallback.
 Select individual rows or all rows on the page, then **Copy selected rows**,
 **Copy current page**, or **Copy all matching rows**. Copies include column
 headings and saved values, not unsaved drafts. TSV output retains status codes
-and numeric Yes/No values (the table displays their names). All-matching copying
-includes rows beyond the current page. Clipboard access needs browser permission
+and numeric Yes/No values (the table displays status names and checkboxes).
+All-matching copying includes rows beyond the current page. Clipboard access needs browser permission
 and HTTPS (localhost works); errors are shown explicitly. **Download matching
 rows (TSV)** is the fallback and can be opened in Excel or pasted into a spreadsheet.
 Formula-like text is escaped using the existing export protection. Copying all
@@ -522,7 +545,8 @@ Grades sheets are numbered separately, so the Form column identifies which a
 number belongs to. Each Graduation Initiation form is one `formsdata` row: the form type,
 learner, program, status, revision, and the full answers as a JSON document.
 The document snapshots the learner's name and cohort and the program description
-as saved. Forms never change student records.
+as saved. Saving a form does not directly change student records; its workflow
+can later mark the learner graduated.
 
 **Adult Learner Graduation Initiation** (`/forms/graduation-initiation/create`):
 
@@ -532,12 +556,14 @@ reminder use the same deadline. A migration updates the old built-in
 deadline sentences in saved email templates, preserving other wording.
 
 - The learner is chosen by type-ahead (name or User ID; shows name, cohort, User ID).
-- The program list shows programs whose `type` is `cert`, ordered by description.
-  It pre-fills from the learner's program when that program is in the list.
-  A form whose program is later removed from the `cert` list keeps it selectable.
-- **Save Draft** requires only the learner. **Submit Form** requires every field,
-  Yes to all three questions, valid dates, and residency and practicum dates
-  strictly before the graduation date.
+- The program list shows non-staged certificate-leading programs ordered by
+  description. An explicit `certleading` value controls eligibility; when it is
+  null, the legacy `type=cert` rule applies. A form whose program later becomes
+  ineligible keeps it selectable.
+- **Save Draft** requires only the learner. **Submit Form** requires the program,
+  residency location and dates, director signature, and Yes to all three
+  questions. Residency and practicum dates must be strictly before graduation.
+  Instructor email is optional.
 - The typed director name is the signature. Submission also records the logged-in
   user and time; changing the typed name later re-records them.
 - Submitted forms stay editable, but edits must remain complete (no return to draft).
@@ -659,7 +685,7 @@ When the last stage finishes, the run is marked **Completed** with its date.
 
 ### Screens
 
-- **Workflows** (nav, records level and up):
+- **Workflows** (nav, Records level and up):
   - Lists each workflow with counts by status and a learner search.
   - Links to **My tasks**.
 - **Workflow runs** (`/workflows/course-completion`): filters for learner,
@@ -758,7 +784,7 @@ automatically once the setting is saved.
 
 ### Email Templates
 
-Nav link for records level and up.
+Nav link for Records level and up.
 
 - Every email and the congratulations letter PDF have an editable subject and
   body with `{placeholders}`. Each template lists its placeholders.
@@ -770,16 +796,15 @@ Nav link for records level and up.
   template remains plain text. **Reset** restores the original plain text.
 - Changes apply to future drafts/sends. Workflow emails keep a copy of their
   sent text; invoice emails record only the send date.
-- Admins can create, edit and delete named invoice email templates under
+- Admins and Senior Staff can create, edit and delete named invoice email templates under
   **Email Templates → Invoice email templates**. At least one must remain.
   The existing invoice template is preserved as **Default invoice**; it is
   initially selected while present, otherwise the first template by name is
   selected. Staff can choose any template when sending. Templates support the
   existing invoice placeholders and plain text or HTML.
-- Deploy this change with a database backup and the additive migration
-  `php artisan migrate --path=database/migrations/2026_12_09_000001_add_invoice_template_names.php --force`.
-  Clear/rebuild Laravel's route cache and clear compiled views after deploying.
-  The migration preserves the existing invoice subject, body, and HTML setting.
+- The invoice-template migration preserves the existing invoice subject, body,
+  and HTML setting. Use the deployment procedure below to apply pending
+  migrations and refresh cached routes and views.
 
 ### Delivery, retries and the scheduler
 
@@ -898,7 +923,7 @@ generic filenames and contents; current views use the new identifier.
 
 Select **Email the stored invoice PDF after creating it** to include a message.
 The invoice/PDF is committed first, then its exact stored bytes are emailed.
-Admins manage choices under **Email Templates → Invoice email templates**. Select
+Admins and Senior Staff manage choices under **Email Templates → Invoice email templates**. Select
 a template when preparing either a new or an existing invoice. Both subject
 and message can be customized per send, including retries/resends, without
 changing the saved template. Placeholders such as `{learner_first_name}`,
@@ -1292,12 +1317,11 @@ Create the destination database with `utf8mb4` / `utf8mb4_unicode_ci`, then:
 php artisan migrate
 ```
 
-Local configuration in this workspace already points to `englishbilling_laravel`
-using the owner's local root/no-password MySQL and `/tmp/mysql.sock`. This is
-development-only; do not deploy root/no-password credentials to Ubuntu.
+For local MySQL over a Unix socket, set `DB_SOCKET` as appropriate. Do not
+deploy root/no-password development credentials to Ubuntu.
 
-The untouched full dump is loaded separately in
-`englishbilling_legacy_d3cfe21d`. Configure its connection using:
+Load the source dump into a separate database. For example, configure its
+connection as follows, replacing the database name and credentials as needed:
 
 ```dotenv
 LEGACY_DB_HOST=127.0.0.1
@@ -1343,11 +1367,12 @@ The importer:
    `storage/app/private/imports/`, including counts, hashes, financial totals,
    original/rebuilt balance differences, and legacy exception counts.
 
-The thirteen additional Access/phone columns exist only in the destination.
-The Django importer explicitly allows this known list, imports/compares only
-original Django student columns, and records the excluded fields under
-`destination_only_student_fields`. It neither imports nor verifies Access data
-and never clears populated additional fields. Other schema mismatches still fail.
+Additional student fields, including Access, practicum, and learner information,
+exist only in the destination. The Django importer allows these fields,
+imports/compares only original Django student columns, and records excluded fields
+under `destination_only_student_fields`. It neither imports nor verifies Access
+data and never clears populated additional fields on matching records. Other
+schema mismatches still fail.
 
 Run against a frozen snapshot with destination writes stopped. `--verify-only`
 is not suitable after staff have edited the destination or the source changed.
@@ -1471,29 +1496,35 @@ interactively, with passwords hidden from the terminal and shell history:
 
 ```sh
 php artisan billing:create-admin
-php artisan serve
+php artisan serve --host=127.0.0.1 --port=8001
 ```
 
-Visit `/login`. Admins can create/edit/delete users at `/users`; everyone can
-access all implemented billing features. Login attempts are rate-limited. No public signup,
-password-reset email, or direct billing email is enabled.
+Visit `http://127.0.0.1:8001/login`. Omit the port option to use Laravel's
+default port 8000, or choose another unused port. If links generated by emails
+should use this server, set `APP_URL` (and, if needed, `PORTAL_URL`) accordingly.
+Admins can create/edit/delete users at `/users`; access to billing
+and other features depends on the assigned level above. Login attempts are
+rate-limited. There is no public signup or password-reset email. Invoice email
+and workflow email are available when a delivery mailer is configured.
 An admin cannot delete their own login or demote the final admin.
 
 The views use local CSS and JavaScript, so Node/npm and a frontend build are not
-required for this milestone. A temporary browser validation server was stopped
-after the check; no development server is intentionally left running.
+required to serve the application.
 
 ## Validation
 
 ```sh
-php artisan test
+php -d memory_limit=512M vendor/bin/phpunit
 vendor/bin/pint --test
 composer validate --strict
 node --check public/js/billing.js
+node --check public/js/records.js
 ```
 
-Tests force an in-memory SQLite destination and create a separate in-memory
-source. They do not modify the local imported MySQL databases.
+By default, tests use an in-memory SQLite destination and create a separate
+in-memory source. Existing environment variables can override the PHPUnit
+database settings: check them before running tests. Never point tests at a
+database containing data you need; test migrations can erase its tables.
 Import tests include binary PDFs, accented text, null flags, fractional cents,
 rollback, overwrite/schema/identity safeguards, corruption detection, and
 invoice unlinking.
@@ -1520,29 +1551,41 @@ and balance. Broader document acceptance remains pending.
 
 Use an Ubuntu staging environment before production: PHP-FPM/web server,
 restricted MySQL users, TLS, private environment configuration, backups,
-`APP_DEBUG=false`, writable private storage, and document tooling when added.
+`APP_DEBUG=false`, and writable private storage.
 The web root must be `public/`, not the application or Django workspace root.
 Do not expose the original dump or the legacy source database.
 
-### Deploying the program-stage catalog update
+### Updating an existing installation
 
-Back up the database and deploy the code and additive migration together.
-For an existing installation with the earlier enrollment migrations applied:
+Before updating, take and verify a private database backup, including Laravel-only
+data, and stop scheduled jobs and workers. Put the application into maintenance
+mode with `php artisan down`, then deploy the updated code and dependencies.
+Confirm the database connection and inspect pending migrations with
+`php artisan migrate:status`. If `.env` changed, clear the configuration cache
+with `php artisan config:clear` before checking the connection.
+
+From the Laravel application directory, apply **all** pending migrations and
+refresh the route and view caches:
 
 ```sh
-php artisan down &&
-php artisan migrate --path=database/migrations/2026_11_20_000001_add_program_stage_catalog.php --force &&
+php artisan migrate --force &&
 php artisan route:clear &&
 php artisan view:clear &&
-php artisan route:cache &&
-php artisan up
+php artisan route:cache
 ```
 
-Stop on an error and resolve it before reopening. Reload PHP-FPM if OPcache
-does not check file timestamps. The migration does not convert learners,
-discard history, create programs, or change financial records. The new catalog
-fields and locally maintained stage programs survive `billing:refresh`; only
-test learner enrollment history is discarded as before.
+Stop on an error; leave the application in maintenance mode until it is
+resolved. Reload PHP-FPM if OPcache does not check file timestamps. Verify
+migration status and, if a maintenance-mode bypass is configured, check the
+site through it. Run `php artisan up`, promptly check the site, and restart
+scheduled jobs and workers.
+Do not run `billing:refresh` as a deployment step: it is a destructive local
+staging refresh, not a production migration.
+
+The program-stage catalog migration does not convert learners, discard history,
+create programs, or change financial records. Its catalog fields and locally
+maintained stage programs survive `billing:refresh`; test learner enrollment
+history is discarded as described above.
 If a later source dump introduces a program ID already used by a local staged
 program, refresh refuses before changing data rather than attaching production
 learners to the wrong program. Resolve that ID collision explicitly first.
@@ -1581,17 +1624,18 @@ application.
 The Laravel framework is distributed under the MIT license.
 
 ### Quick Commands Cheat Sheet
-php artisan down * maintenance mode
-php artisan up * normal mode
-php artisan billing:refresh * preview update
-php artisan billing:refresh --apply --source=englishbilling_legacy_d3cfe21d --target=englishbilling_laravel * apply update
-php artisan serve --host=127.0.0.1 --port=8001 * serve locally
-php artisan route:clear * clear cached routes
-php artisan view:clear * clear cached views
-php artisan route:list --name=enrollments * example, show that a route called enrollments is known
 
-php artisan down &&
-php artisan migrate --path=database/migrations/2026_12_09_000001_add_invoice_template_names.php --force &&
-php artisan view:clear &&
-php artisan route:cache &&
-php artisan up
+Run these from the Laravel directory:
+
+| Command | Purpose |
+| --- | --- |
+| `php artisan serve --host=127.0.0.1 --port=8001` | Start the local web server |
+| `php artisan down` / `php artisan up` | Enter / leave maintenance mode |
+| `php artisan migrate:status` | List applied and pending migrations |
+| `php artisan route:clear` / `php artisan view:clear` | Clear cached routes / compiled views |
+| `php artisan route:list --name=enrollments` | Check enrollment routes |
+| `php artisan billing:refresh` | Preview a local staging refresh |
+
+For an actual staging refresh, follow the backup and safety steps in
+[Refreshing local billing data from production](#refreshing-local-billing-data-from-production).
+For server updates, follow [Updating an existing installation](#updating-an-existing-installation).

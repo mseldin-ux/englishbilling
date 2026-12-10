@@ -45,7 +45,8 @@ class Student extends BillingModel
             'access_status_code' => 'integer'];
         foreach (['hasenrolled', 'inactive', 'loa', 'pif', 'wd', 'sus', 'in_group', 'graduated',
             'onextension', 'sponsored', 'archived', 'transferred',
-            'self_pay', 'combination_payment', 'self_directed', 'comp_college'] as $field) {
+            'self_pay', 'combination_payment', 'self_directed', 'comp_college', 'ec_overview',
+            'alternative_practicum', 'coaching'] as $field) {
             $casts[$field] = 'boolean';
         }
         foreach (['graddate', 'actualdategrad', 'next_due_date', 'inactive_date',

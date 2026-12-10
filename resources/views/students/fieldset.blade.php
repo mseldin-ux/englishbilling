@@ -10,7 +10,9 @@
                 default => $raw,
             };
             $value = old($name, $formatted);
-            $help = ($field[1] === 'checkbox' || ($field[1] === 'nullable_boolean' && ($recordsCheckboxes ?? false)))
+            $asCheckbox = $field[1] === 'nullable_boolean' && (($recordsCheckboxes ?? false)
+                || in_array($name, \App\Billing\StudentFields::RECORD_CHECKBOXES, true));
+            $help = ($field[1] === 'checkbox' || $asCheckbox)
                 ? (\App\Billing\StudentFields::CHECKBOX_HELP[$name] ?? null) : null;
             $wide = $field[1] === 'textarea';
             $alignEnd = ! $wide && $column === 1;
@@ -26,7 +28,7 @@
             @if($field[1] === 'checkbox')
                 <input type="hidden" name="{{ $name }}" value="{{ $name === 'hasenrolled' ? '0' : ($raw === null ? '' : '0') }}">
                 <input type="checkbox" name="{{ $name }}" value="1" @checked($value) id="student-field-{{ $name }}" @if($help) aria-describedby="field-help-{{ $name }}" @endif>
-            @elseif($field[1] === 'nullable_boolean' && ($recordsCheckboxes ?? false))
+            @elseif($asCheckbox)
                 <input type="hidden" name="{{ $name }}" value="0">
                 <input type="checkbox" name="{{ $name }}" value="1" @checked($value) id="student-field-{{ $name }}" @if($help) aria-describedby="field-help-{{ $name }}" @endif>
             @elseif($field[1] === 'nullable_boolean')
@@ -37,6 +39,13 @@
                 </select>
             @elseif($field[1] === 'textarea')
                 <textarea name="{{ $name }}" id="student-field-{{ $name }}" rows="2">{{ $value }}</textarea>
+            @elseif($field[1] === 'choice')
+                <select name="{{ $name }}" id="student-field-{{ $name }}">
+                    <option value="" @selected($value === null || $value === '')>Not specified</option>
+                    @foreach($field[2] as $option)
+                        <option value="{{ $option }}" @selected($value === $option)>{{ $option }}</option>
+                    @endforeach
+                </select>
             @elseif($field[1] === 'program')
                 <select name="{{ $name }}" id="student-field-{{ $name }}">
                     <option value="">No program</option>

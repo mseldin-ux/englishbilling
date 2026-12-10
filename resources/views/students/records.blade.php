@@ -24,7 +24,7 @@
     <datalist id="transaction-types">@foreach($types as $t)<option value="{{ $t }}"></option>@endforeach</datalist>
     <p class="hint">Customer Date appears on statements. Our Date is the internal processed/deposit date. Amounts are signed: payments normally reduce the balance.</p>
     @if(!auth()->user()->canManageHistoricalTransactions())
-        <p class="hint">Only Admin or Staff can change transactions more than 30 days old. Age uses Our Date, or Customer Date if Our Date is missing.</p>
+        <p class="hint">Only Admin or Senior Staff can change transactions more than 30 days old. Age uses Our Date, or Customer Date if Our Date is missing.</p>
     @endif
 @endif
 @if($kind === 'loas')

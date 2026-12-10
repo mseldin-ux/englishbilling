@@ -51,7 +51,7 @@ class StudentController extends Controller
 
     public function create()
     {
-        return view('students.form', ['student' => (new Student)->forceFill(['hasenrolled' => true]), 'groups' => StudentFields::GROUPS,
+        return view('students.form', ['student' => (new Student)->forceFill(['hasenrolled' => true, 'pronouns' => 'she/her']), 'groups' => StudentFields::GROUPS,
             'accessStatuses' => DB::table('student_access_statuses')->orderBy('id')->get(),
             'programs' => Program::orderBy('id')->get()]);
     }
@@ -59,6 +59,9 @@ class StudentController extends Controller
     public function store(Request $request)
     {
         $data = $request->validate(StudentFields::rules());
+        if (! array_key_exists('pronouns', $data)) {
+            $data['pronouns'] = 'she/her';
+        }
         $data['hasenrolled'] ??= true;
         if (! $data['hasenrolled'] && ! empty($data['graduated'])) {
             throw ValidationException::withMessages(['graduated' => 'A learner must be enrolled before being marked graduated.']);
