@@ -29,7 +29,7 @@
                 @endforeach
             </select>
         </label>
-        @foreach(['comp_college' => 'College degree', 'self_directed' => 'Self Directed', 'sponsored' => 'Sponsored'] as $field => $label)
+        @foreach(['comp_college' => 'College degree', 'self_directed' => 'Self Directed'] as $field => $label)
             <label>{{ $label }}
                 <select name="{{ $field }}"><option value="">All</option>
                     <option value="1" @selected(($filters[$field] ?? '') === '1')>Yes</option>
@@ -57,11 +57,27 @@
     </div>
     <fieldset><legend>Status (all selected filters must match)</legend>
         @foreach(['active'=>'Active','extension'=>'Extension','grad'=>'Graduated','ingroup'=>'In Group',
-            'loa'=>'LOA','open'=>'Open Balance','pif'=>'Paid in Full','spon'=>'Sponsored','sus'=>'Suspended',
+            'loa'=>'LOA','open'=>'Open Balance','pif'=>'Paid in Full','sus'=>'Suspended',
             'wd'=>'Withdrawn','flag'=>'Flagged'] as $key => $label)
             <label class="inline"><input type="checkbox" name="statuses[]" value="{{ $key }}"
                 @checked(in_array($key, $filters['statuses'] ?? []))> {{ $label }}</label>
         @endforeach
+        @php $sponsorship = $filters['sponsored'] ?? (in_array('spon', $filters['statuses'] ?? []) ? '1' : ''); @endphp
+        <div class="sponsorship-filter">
+            <label>Sponsored
+                <select name="sponsored" title="No includes learners whose sponsorship is not specified.">
+                    <option value="" @selected($sponsorship === '')>Any</option>
+                    <option value="1" @selected($sponsorship === '1')>Yes</option>
+                    <option value="0" @selected($sponsorship === '0')>No</option>
+                    @if($sponsorship === 'unknown')
+                        <option value="unknown" selected>Not specified (previous search)</option>
+                    @endif
+                </select>
+            </label>
+            @if(in_array('spon', $filters['statuses'] ?? []) && $sponsorship !== '1')
+                <span class="hint">A previous Sponsored checkbox filter is also active; submitting replaces it with this selector.</span>
+            @endif
+        </div>
     </fieldset>
     <button type="submit">Find all</button>
     <a href="{{ route('students.index', ['reset' => 1]) }}">Clear form / Browse all</a>

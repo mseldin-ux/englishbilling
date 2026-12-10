@@ -22,6 +22,9 @@ label { display: block; margin: .8rem 0; }
 input:not([type=checkbox]) { display: block; padding: .4rem; width: min(24rem, 90%); }
 button { padding: .4rem .8rem; cursor: pointer; }
 .inline { display: inline; }
+.search-form .sponsorship-filter { margin-top: .5rem; }
+.search-form .sponsorship-filter label { display: inline-flex; align-items: center; gap: .5rem; margin: 0; }
+.search-form .sponsorship-filter select { display: inline-block; width: auto; max-width: 100%; }
 [role=alert] { color: #a00; border: 1px solid #a00; }
 [role=status] { color: #175529; }
 header, main { max-width: 1500px; }

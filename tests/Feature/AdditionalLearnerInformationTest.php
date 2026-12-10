@@ -85,7 +85,7 @@ class AdditionalLearnerInformationTest extends TestCase
         foreach ([
             ['comp_college', '1', 'Alpha'], ['comp_college', '0', 'Beta'], ['comp_college', 'unknown', 'Gamma'],
             ['self_directed', '1', 'Beta'], ['self_directed', '0', 'Alpha'], ['self_directed', 'unknown', 'Gamma'],
-            ['sponsored', '1', 'Alpha'], ['sponsored', '0', 'Beta'], ['sponsored', 'unknown', 'Gamma'],
+            ['sponsored', '1', 'Alpha'], ['sponsored', 'unknown', 'Gamma'],
             ['ig_name', 'morgan', 'Alpha'], ['pa_name', 'advisor', 'Alpha'],
             ['school_type', 'private', 'Alpha'], ['school_type', 'unknown', 'Gamma'],
         ] as [$field, $value, $expected]) {
@@ -96,7 +96,42 @@ class AdditionalLearnerInformationTest extends TestCase
             $records = $this->get('/records?'.$query)->assertOk()->viewData('students');
             $this->assertSame([$expected], $records->pluck('first_name')->all(), "Records $field=$value");
         }
+        $browse = $this->get('/browse?sponsored=0')->assertOk()->viewData('students');
+        $this->assertSame(['Beta', 'Gamma'], $browse->pluck('first_name')->all());
+        $this->get('/records?field=sponsored&match=exact&value=0')->assertOk()->assertSee('Beta')->assertDontSee('Gamma');
         $this->getJson('/browse?school_type=invalid')->assertUnprocessable();
         $this->getJson('/records?field=school_type&match=exact&value=invalid')->assertUnprocessable();
+    }
+
+    public function test_browse_sponsorship_selector_includes_unspecified_in_no_and_preserves_legacy_searches(): void
+    {
+        $this->actingAs(User::factory()->create());
+        foreach ([
+            ['first_name' => 'Sponsored', 'hasenrolled' => true, 'sponsored' => true],
+            ['first_name' => 'Not Sponsored', 'hasenrolled' => true, 'sponsored' => false],
+            ['first_name' => 'Unknown', 'hasenrolled' => true, 'sponsored' => null],
+            ['first_name' => 'Not Enrolled', 'hasenrolled' => false, 'sponsored' => null],
+            ['first_name' => 'Archived', 'hasenrolled' => true, 'sponsored' => null, 'archived' => true],
+        ] as $values) {
+            DB::table('students')->insert($values);
+        }
+        $response = $this->get('/browse?sponsored=0')->assertOk()
+            ->assertSee('<option value="0" selected>No</option>', false)->assertDontSee('value="spon"', false);
+        $this->assertSame(['Not Sponsored', 'Unknown'], $response->viewData('students')->pluck('first_name')->all());
+        $this->assertSame(['Not Sponsored', 'Unknown'], $this->get('/browse?page=1')->assertOk()
+            ->viewData('students')->pluck('first_name')->all());
+        $response = $this->get('/browse?statuses[]=spon')->assertOk()
+            ->assertSee('<option value="1" selected>Yes</option>', false)
+            ->assertDontSee('A previous Sponsored checkbox filter is also active');
+        $this->assertSame(['Sponsored'], $response->viewData('students')->pluck('first_name')->all());
+        $response = $this->get('/browse?statuses[]=spon&sponsored=0')->assertOk()
+            ->assertSee('A previous Sponsored checkbox filter is also active');
+        $this->assertSame(0, $response->viewData('students')->total());
+        $response = $this->get('/browse?sponsored=')->assertOk()
+            ->assertSee('<option value="" selected>Any</option>', false);
+        $this->assertSame(['Sponsored', 'Not Sponsored', 'Unknown'], $response->viewData('students')->pluck('first_name')->all());
+        $response = $this->get('/browse?sponsored=unknown')->assertOk()
+            ->assertSee('Not specified (previous search)');
+        $this->assertSame(['Unknown'], $response->viewData('students')->pluck('first_name')->all());
     }
 }

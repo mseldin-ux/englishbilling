@@ -476,8 +476,10 @@ they/them and ze/zir; an unspecified option is also available. New learner
 forms default to she/her; existing unspecified values remain unspecified unless
 edited. School type can be unspecified, private, public, charter or magnet.
 Browse and Student Records can search College degree, Self Directed, IG and PA
-names, school type, and sponsorship. Yes, No, and unspecified are separate search
-values. In Brief Records forms and inline rows an unchecked checkbox saves No,
+names, school type, and sponsorship. In Browse, the Sponsored selector offers
+Any, Yes, and No; No includes both unchecked and unspecified sponsorship.
+Brief Records searches distinguish No from unspecified. In Brief Records forms
+and inline rows an unchecked checkbox saves No,
 including previously unspecified values. The detailed view saves only changed
 fields, so untouched unspecified values remain unspecified.
 

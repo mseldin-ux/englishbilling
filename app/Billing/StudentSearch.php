@@ -173,24 +173,28 @@ final class StudentSearch
             if (! empty($filters[$input])) {
                 $query->where($field, 'like', '%'.$filters[$input].'%');
             }
-            foreach (['ig_name', 'pa_name'] as $field) {
-                if (($filters[$field] ?? '') !== '') {
-                    $escaped = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($filters[$field]));
-                    $query->whereRaw("LOWER(CAST({$field} AS CHAR)) LIKE ? ESCAPE '!'", ['%'.$escaped.'%']);
+        }
+        foreach (['ig_name', 'pa_name'] as $field) {
+            if (($filters[$field] ?? '') !== '') {
+                $escaped = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($filters[$field]));
+                $query->whereRaw("LOWER(CAST({$field} AS CHAR)) LIKE ? ESCAPE '!'", ['%'.$escaped.'%']);
+            }
+        }
+        foreach (['comp_college', 'self_directed', 'sponsored'] as $field) {
+            if (($filters[$field] ?? '') !== '') {
+                if ($field === 'sponsored' && $filters[$field] === '0') {
+                    $query->where(fn ($q) => $q->where('sponsored', false)->orWhereNull('sponsored'));
+                } elseif ($filters[$field] === 'unknown') {
+                    $query->whereNull($field);
+                } else {
+                    $query->where($field, $filters[$field]);
                 }
             }
-            foreach (['comp_college', 'self_directed', 'sponsored'] as $field) {
-                if (($filters[$field] ?? '') !== '') {
-                    $filters[$field] === 'unknown'
-                        ? $query->whereNull($field)
-                        : $query->where($field, $filters[$field]);
-                }
-            }
-            if (($filters['school_type'] ?? '') !== '') {
-                $filters['school_type'] === 'unknown'
-                    ? $query->where(fn ($q) => $q->whereNull('school_type')->orWhere('school_type', ''))
-                    : $query->where('school_type', $filters['school_type']);
-            }
+        }
+        if (($filters['school_type'] ?? '') !== '') {
+            $filters['school_type'] === 'unknown'
+                ? $query->where(fn ($q) => $q->whereNull('school_type')->orWhere('school_type', ''))
+                : $query->where('school_type', $filters['school_type']);
         }
         if (! empty($filters['graduation_date'])) {
             $query->whereDate('graddate', $filters['graduation_date']);
