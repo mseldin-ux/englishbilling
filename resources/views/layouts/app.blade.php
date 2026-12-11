@@ -7,7 +7,7 @@
     <link rel="stylesheet" href="{{ asset('css/billing.css') }}">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     @if(auth()->check() && auth()->user()->canAccessBilling())
-        <script src="{{ asset('js/billing.js') }}" defer></script>
+        <script src="{{ asset('js/billing.js') }}?v={{ hash_file('sha256', public_path('js/billing.js')) }}" defer></script>
     @endif
     @auth <script src="{{ asset('js/edit-locks.js') }}" defer></script> @endauth
     @auth <script src="{{ asset('js/enrollment-confirm.js') }}" defer></script> @endauth

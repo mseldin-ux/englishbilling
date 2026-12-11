@@ -117,6 +117,13 @@ class PaymentScheduleTest extends TestCase
             ->assertOk()->assertJsonPath('fees', '200.00')->assertJsonPath('total', '0.00');
     }
 
+    public function test_schedule_explains_when_a_learner_has_no_start_date(): void
+    {
+        $this->student->forceFill(['start_date' => null])->save();
+        $this->get("/students/{$this->student->id}/schedule")->assertOk()
+            ->assertSee('No enrollment start date is recorded. Enter an as-of date to calculate the plan.');
+    }
+
     public function test_save_edit_and_erase_schedule_preserve_existing_metadata(): void
     {
         $url = "/students/{$this->student->id}/schedule";

@@ -130,7 +130,8 @@ class BillingWorkflowTest extends TestCase
     {
         $this->get('/browse')->assertOk()->assertSee('Learner')->assertSee('Cohort');
         $this->get('/create')->assertOk()->assertSee('Sponsor contact');
-        $this->get('/detail/'.$this->student->id)->assertOk()->assertSee('Save All Changes');
+        $this->get('/detail/'.$this->student->id)->assertOk()->assertSee('Save All Changes')
+            ->assertSee('js/billing.js?v='.hash_file('sha256', public_path('js/billing.js')), false);
         foreach (['transactions', 'invoices', 'loas', 'schedule'] as $section) {
             $this->get("/students/{$this->student->id}/{$section}")->assertOk();
         }

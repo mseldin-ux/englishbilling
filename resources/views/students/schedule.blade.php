@@ -24,6 +24,7 @@
     </label>
     <label>Start Date <input type="date" name="start_date" value="{{ $startDate?->format('Y-m-d') }}" required></label>
     <label>Payments and discounts as of <input type="date" name="as_of_date" value="{{ $asOfDate?->format('Y-m-d') }}" required></label>
+    @if(!$asOfDate)<p class="hint">No enrollment start date is recorded. Enter an as-of date to calculate the plan.</p>@endif
     <label class="inline"><input type="checkbox" name="exclude_app_fee" value="1" checked> Do not include app fee</label>
     <label class="inline">$ <input name="app_fee" class="compact" value="{{ $appFee }}" inputmode="decimal"></label>
     <p class="hint">All fees are included regardless of date. Payments, credits, payment adjustments and discounts use Customer Date through the as-of date, inclusive. Adjust the app fee amount to exclude as needed.</p>

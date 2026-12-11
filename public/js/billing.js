@@ -89,9 +89,9 @@
         return () => controls.forEach((control, index) => control.disabled = disabled[index]);
     }
 
-    async function request(url, data, method = 'POST') {
+    async function request(url, data, method = 'POST', signal = undefined) {
         const response = await fetch(url, {
-            method, credentials: 'same-origin',
+            method, credentials: 'same-origin', signal,
             headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf(),
                 'X-Student-Lock': document.getElementById('student-detail')?.dataset.lockToken || '' },
             body: JSON.stringify(data),
@@ -268,14 +268,26 @@
         updateRemaining();
         state.timer = setTimeout(async () => {
             if (!form.isConnected || form.dataset.saving) return;
+            const data = {
+                as_of_date: form.elements.as_of_date.value,
+                app_fee: form.elements.app_fee.value,
+                exclude_app_fee: form.elements.exclude_app_fee.checked,
+            };
+            if (form.elements.billing_period) data.billing_period = form.elements.billing_period.value;
+            const controller = new AbortController();
+            const timeout = setTimeout(() => controller.abort(), 15000);
             try {
-                const result = await request(form.dataset.previewUrl, Object.fromEntries(values(form)));
+                const result = await request(form.dataset.previewUrl, data, 'POST', controller.signal);
                 if (form.isConnected && state.version === version) applyPlanAmounts(form, result);
             } catch (error) {
                 if (form.isConnected && state.version === version) {
                     total.setAttribute('role', 'alert');
-                    total.textContent = `Unable to calculate: ${error.message}`;
+                    total.textContent = controller.signal.aborted
+                        ? 'Unable to calculate: the request timed out. Check your connection and reload.'
+                        : `Unable to calculate: ${error.message}`;
                 }
+            } finally {
+                clearTimeout(timeout);
             }
         }, 250);
     }
