@@ -81,6 +81,7 @@ class PaymentPlanController extends Controller
         return view('students.schedule', ['student' => $student, 'plan' => $plan,
             'payments' => $payments, 'version' => $version, 'fees' => $summary['fees'],
             'appFee' => $summary['app_fee'], 'startDate' => $startDate,
+            'asOfDate' => $enrollment?->started_on ?? $student->start_date,
             'stageChoices' => $choices, 'selectedPeriod' => $period,
             'templates' => PaymentPlan::orderBy('id')->get()]);
     }
@@ -88,25 +89,73 @@ class PaymentPlanController extends Controller
     public function generate(Request $request, Student $student)
     {
         $data = $request->validate([
-            ...EnrollmentAttribution::rules(),
+            ...$this->totalRules(),
             'template_id' => ['required', 'integer', 'exists:paymentplans,id'],
             'start_date' => ['required', 'date_format:Y-m-d'],
-            'exclude_app_fee' => ['sometimes', 'boolean'],
-            'app_fee' => ['required', ...BillingRules::money()],
         ]);
-        $scope = $this->requiredStageScope($student, $data['billing_period'] ?? null);
-        $summary = $this->scheduleSummary($student, $scope);
-        $total = BigDecimal::of($summary['fees']);
-        if ($request->boolean('exclude_app_fee')) {
-            if (BigDecimal::of($data['app_fee'])->isNegative()) {
-                throw ValidationException::withMessages(['app_fee' => 'Application fee must not be negative.']);
-            }
-            $total = $total->minus($data['app_fee']);
-        }
+        $amounts = $this->scheduleAmounts($student, $data);
         $template = PaymentPlan::findOrFail($data['template_id']);
 
-        return response()->json(['payments' => PaymentSchedule::generate((string) $total, $data['start_date'], $template->monthslist ?? ''),
+        return response()->json(['payments' => PaymentSchedule::generate($amounts['total'], $data['start_date'], $template->monthslist ?? ''),
+            ...$amounts,
             'description' => $template->paymentplandesc, 'message' => 'Plan generated. Review and save to persist it.']);
+    }
+
+    public function preview(Request $request, Student $student)
+    {
+        return response()->json($this->scheduleAmounts($student, $request->validate($this->totalRules())));
+    }
+
+    private function totalRules(): array
+    {
+        return [
+            ...EnrollmentAttribution::rules(),
+            'as_of_date' => ['required', 'date_format:Y-m-d'],
+            'exclude_app_fee' => ['sometimes', 'boolean'],
+            'app_fee' => ['required', ...BillingRules::money()],
+        ];
+    }
+
+    private function scheduleAmounts(Student $student, array $data): array
+    {
+        $scope = $this->requiredStageScope($student, $data['billing_period'] ?? null);
+        $transactions = $this->scheduleTransactions($student, $scope);
+        $fees = $transactions->reject(fn ($transaction) => in_array(strtolower(trim($transaction->transactiontype ?? '')),
+            ['payment', 'credit', 'pmt adjustment', 'discount'], true));
+        $payments = BigDecimal::zero();
+        $discounts = BigDecimal::zero();
+        foreach ($transactions as $transaction) {
+            $type = strtolower(trim($transaction->transactiontype ?? ''));
+            if (! in_array($type, ['payment', 'credit', 'pmt adjustment', 'discount'], true)) {
+                continue;
+            }
+            if (! $transaction->transactiondate) {
+                throw ValidationException::withMessages(['as_of_date' => "Transaction {$transaction->id} has no customer date. Correct it before generating a plan."]);
+            }
+            if ($transaction->transactiondate->format('Y-m-d') > $data['as_of_date']) {
+                continue;
+            }
+            if ($transaction->transactionamount === null) {
+                throw ValidationException::withMessages(['as_of_date' => "Transaction {$transaction->id} has no amount. Correct it before generating a plan."]);
+            }
+            $amount = BigDecimal::of($transaction->transactionamount)->abs();
+            if ($type === 'discount') {
+                $discounts = $discounts->plus($amount);
+            } else {
+                $payments = $type === 'pmt adjustment' ? $payments->minus($amount) : $payments->plus($amount);
+            }
+        }
+        $feeTotal = Ledger::summary($fees)['fees'];
+        $total = BigDecimal::of($feeTotal)->minus($payments)->minus($discounts);
+        if ($data['exclude_app_fee'] ?? false) {
+            $appFee = BigDecimal::of($data['app_fee']);
+            if ($appFee->isNegative()) {
+                throw ValidationException::withMessages(['app_fee' => 'Application fee must not be negative.']);
+            }
+            $total = $total->minus($appFee);
+        }
+
+        return ['fees' => $feeTotal, 'total' => (string) $total->toScale(2)];
     }
 
     public function save(Request $request, Student $student)
@@ -203,6 +252,17 @@ class PaymentPlanController extends Controller
 
     private function scheduleSummary(Student $student, ?array $scope = null): array
     {
+        $transactions = $this->scheduleTransactions($student, $scope);
+
+        $charges = $transactions->reject(fn ($transaction) => strtolower(trim($transaction->transactiontype ?? '')) === 'discount');
+
+        return [...Ledger::summary($charges), 'app_fee' => $student->current_enrollment_id
+            ? Ledger::summary($charges->where('recognition', 'application'))['fees']
+            : '100.00'];
+    }
+
+    private function scheduleTransactions(Student $student, ?array $scope = null)
+    {
         $query = $student->transactions();
         if ($student->current_enrollment_id && ! $scope) {
             foreach ($scope ?? EnrollmentAttribution::current($student) as $field => $value) {
@@ -213,15 +273,13 @@ class PaymentPlanController extends Controller
         }
 
         $transactions = $query->get(['id', 'student_id', 'enrollment_id', 'stage_enrollment_id',
-            'transactiontype', 'transactionamount', 'recognition']);
+            'transactiondate', 'transactiontype', 'transactionamount', 'recognition']);
         if ($scope) {
             $transactions = collect(EnrollmentAccounting::expandAllocations($transactions))
                 ->where('stage_enrollment_id', $scope['stage_enrollment_id']);
         }
 
-        return [...Ledger::summary($transactions), 'app_fee' => $student->current_enrollment_id
-            ? Ledger::summary($transactions->where('recognition', 'application'))['fees']
-            : '100.00'];
+        return $transactions;
     }
 
     private function stageChoices(Student $student): array

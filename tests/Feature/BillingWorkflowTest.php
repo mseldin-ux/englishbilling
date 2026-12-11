@@ -100,6 +100,17 @@ class BillingWorkflowTest extends TestCase
         $this->get($url)->assertOk()->assertSee('name="processeddate"', false);
     }
 
+    public function test_transaction_date_warning_does_not_block_creation(): void
+    {
+        $url = "/students/{$this->student->id}/transactions";
+        $this->get($url)->assertOk()->assertSee('data-transaction-date-warning', false);
+        $this->postJson($url, [...$this->transactionData(),
+            'transactiondate' => '2026-01-01', 'processeddate' => '2026-02-16'])->assertOk();
+        $this->postJson($url, [...$this->transactionData(),
+            'transactiondate' => '2026-02-16', 'processeddate' => '2026-01-01'])->assertOk();
+        $this->assertDatabaseCount('studenttransactions', 2);
+    }
+
     public function test_leave_creation_and_changes_cannot_overlap_another_leave(): void
     {
         $url = "/students/{$this->student->id}/loas";
@@ -132,6 +143,7 @@ class BillingWorkflowTest extends TestCase
         $this->get('/browse')->assertRedirect('/login');
         $this->get("/detail/{$this->student->id}")->assertRedirect('/login');
         $this->postJson("/students/{$this->student->id}/transactions", $this->transactionData())->assertUnauthorized();
+        $this->postJson("/students/{$this->student->id}/schedule/preview", [])->assertUnauthorized();
         $this->get("/students/{$this->student->id}/invoices/1/pdf")->assertRedirect('/login');
     }
 
@@ -232,6 +244,28 @@ class BillingWorkflowTest extends TestCase
         $this->deleteJson("/students/{$other->id}/transactions/{$transaction->id}", [
             'version' => RecordVersion::of($transaction),
         ])->assertNotFound();
+    }
+
+    public function test_payment_and_discount_amounts_must_be_negative_on_create_and_relevant_edits(): void
+    {
+        $url = "/students/{$this->student->id}/transactions";
+        foreach (['Payment', 'discount', ' PAYMENT '] as $type) {
+            foreach (['12.00', '0.00'] as $amount) {
+                $this->postJson($url, [...$this->transactionData(), 'transactiontype' => $type, 'transactionamount' => $amount])
+                    ->assertUnprocessable()->assertJsonValidationErrors('transactionamount');
+            }
+        }
+        $this->postJson($url, [...$this->transactionData(), 'transactiontype' => 'Discount', 'transactionamount' => '-5.00'])->assertOk();
+        $discount = StudentTransaction::firstOrFail();
+        $this->patchJson($url.'/'.$discount->id, ['version' => RecordVersion::of($discount), 'transactionamount' => '5.00'])
+            ->assertUnprocessable()->assertJsonValidationErrors('transactionamount');
+        $fee = $this->record(StudentTransaction::class, $this->transactionData());
+        $this->patchJson($url.'/'.$fee->id, ['version' => RecordVersion::of($fee->fresh()), 'transactiontype' => 'Payment'])
+            ->assertUnprocessable()->assertJsonValidationErrors('transactionamount');
+        $legacy = $this->record(StudentTransaction::class, [...$this->transactionData(), 'transactiontype' => 'Payment']);
+        $this->patchJson($url.'/'.$legacy->id, ['version' => RecordVersion::of($legacy->fresh()), 'transactionnotes' => 'Legacy note'])
+            ->assertOk();
+        $this->get($url)->assertOk()->assertSee('data-transaction-type', false)->assertSee('>Other</option>', false);
     }
 
     public function test_stale_transaction_is_not_overwritten(): void

@@ -156,6 +156,7 @@ Route::middleware(['auth', 'user-access', 'staff-session'])->group(function () {
     Route::patch('/paymentplans/{plan}', [PaymentPlanController::class, 'update'])->name('plans.update');
     Route::delete('/paymentplans/{plan}', [PaymentPlanController::class, 'destroy'])->name('plans.destroy');
     Route::get('/students/{student}/schedule', [PaymentPlanController::class, 'show'])->name('schedule.show');
+    Route::post('/students/{student}/schedule/preview', [PaymentPlanController::class, 'preview'])->name('schedule.preview');
     Route::post('/students/{student}/schedule/generate', [PaymentPlanController::class, 'generate'])->middleware('student-lock')->name('schedule.generate');
     Route::put('/students/{student}/schedule', [PaymentPlanController::class, 'save'])->middleware('student-lock')->name('schedule.save');
     Route::get('/students/{student}/{kind}', [BillingRecordController::class, 'index'])->where('kind', 'transactions|invoices|loas')->name('records.index');

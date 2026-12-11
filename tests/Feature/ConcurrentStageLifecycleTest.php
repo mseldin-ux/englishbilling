@@ -348,12 +348,28 @@ class ConcurrentStageLifecycleTest extends TestCase
         $period1 = $enrollment->id.':'.$first->id;
         $period2 = $enrollment->id.':'.$second->id;
         $this->get($url)->assertOk()->assertSee('Choose a stage')->assertDontSee('Save Payment Plan');
-        $generation = ['template_id' => $template->id, 'start_date' => '2026-01-06', 'app_fee' => '0.00'];
+        $generation = ['template_id' => $template->id, 'start_date' => '2026-01-06',
+            'as_of_date' => '2026-01-07', 'app_fee' => '0.00'];
         $this->postJson($url.'/generate', $generation)->assertUnprocessable()->assertJsonValidationErrors('billing_period');
         $this->postJson($url.'/generate', [...$generation, 'billing_period' => $period2])
             ->assertOk()->assertJsonPath('payments.0.paymentamount', '400.00');
+        $payment = new StudentTransaction;
+        $payment->forceFill(['student_id' => $student->id, 'enrollment_id' => $enrollment->id,
+            'stage_enrollment_id' => $first->id, 'transactiontype' => 'Payment',
+            'transactiondate' => '2026-01-07', 'transactionamount' => '-100.00'])->save();
+        StageBillingAllocations::replace($student, $payment, [
+            ['stage_enrollment_id' => $first->id, 'amount' => '70.00'],
+            ['stage_enrollment_id' => $second->id, 'amount' => '30.00'],
+        ]);
+        $this->postJson($url.'/generate', [...$generation, 'billing_period' => $period2])
+            ->assertOk()->assertJsonPath('payments.0.paymentamount', '370.00');
+        $this->postJson($url.'/preview', [...$generation, 'billing_period' => $period2])
+            ->assertOk()->assertJsonPath('total', '370.00')->assertJsonPath('fees', '400.00');
+        $this->postJson($url.'/generate', [...$generation, 'as_of_date' => '2026-01-06', 'billing_period' => $period2])
+            ->assertOk()->assertJsonPath('payments.0.paymentamount', '400.00');
         $firstPage = $this->get($url.'?billing_period='.$period1)->assertOk();
         $secondPage = $this->get($url.'?billing_period='.$period2)->assertOk();
+        $secondPage->assertSee('name="as_of_date" value="2026-01-01"', false);
         $this->assertSame('600.00', $firstPage->viewData('fees'));
         $this->assertSame('400.00', $secondPage->viewData('fees'));
         $payload = ['version' => $firstPage->viewData('version'), 'billing_period' => $period1,

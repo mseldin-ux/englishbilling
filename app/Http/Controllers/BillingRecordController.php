@@ -18,6 +18,7 @@ use App\Models\Student;
 use App\Models\StudentTransaction;
 use App\Models\User;
 use App\Workflows\EmailTemplates;
+use Brick\Math\BigDecimal;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -61,6 +62,9 @@ class BillingRecordController extends Controller
     {
         $model = $this->model($kind);
         $data = $request->validate($this->rules($kind, true));
+        if ($kind === 'transactions') {
+            $this->validateTransactionSign($data['transactiontype'], $data['transactionamount']);
+        }
         $created = DB::transaction(function () use ($student, $model, $kind, $data, $request) {
             $locked = Student::whereKey($student->id)->lockForUpdate()->firstOrFail();
             $allocations = $data['allocations'] ?? null;
@@ -137,6 +141,10 @@ class BillingRecordController extends Controller
                 $proposed = clone $row;
                 $proposed->forceFill(array_intersect_key($data, array_flip(['processeddate', 'transactiondate'])));
                 $this->protectHistoricalTransaction($request->user(), $proposed);
+                if (array_key_exists('transactiontype', $data) || array_key_exists('transactionamount', $data)) {
+                    $this->validateTransactionSign(array_key_exists('transactiontype', $data) ? $data['transactiontype'] : $row->transactiontype,
+                        array_key_exists('transactionamount', $data) ? $data['transactionamount'] : $row->transactionamount);
+                }
             }
             if ($kind === 'loas' && config('billing.concurrent_stages') && $row->enrollment_id
                 && ! $row->stage_enrollment_id && ! empty($data['billing_period'])
@@ -372,6 +380,14 @@ class BillingRecordController extends Controller
     {
         abort_if(! $user->canManageHistoricalTransactions() && $transaction->isHistorical(), 403,
             'Only Admin or Staff can create, edit, or delete transactions over 30 days old or with no usable date.');
+    }
+
+    private function validateTransactionSign(?string $type, ?string $amount): void
+    {
+        if (in_array(strtolower(trim($type ?? '')), ['payment', 'discount'], true)
+            && ($amount === null || ! BigDecimal::of($amount)->isNegative())) {
+            throw ValidationException::withMessages(['transactionamount' => 'Payment and discount amounts must be negative.']);
+        }
     }
 
     private function rules(string $kind, bool $creating): array

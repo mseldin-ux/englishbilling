@@ -76,13 +76,24 @@ downloaded documents and previously sent emails are not erased.
 
 The balance is the signed ledger sum. Detail-screen fees/paid totals retain
 the Django conventions rather than inventing a common rule for every report.
-The invoice-payment shortcut also retains Django's positive amount prefill;
-staff must review its sign before saving. Payments normally reduce the balance.
+Transaction types are selected from the list or entered using Other. New and
+edited Payment and Discount amounts must be negative; unrelated edits to
+historical transactions do not rewrite their amounts. The invoice-payment
+shortcut prefills a negative amount. New transactions show a non-blocking
+warning when Customer Date and Our Date are more than 45 days apart.
 
 Schedule generation creates a draft that requires an explicit save. Dates
 retain Django/JavaScript month-end overflow (January 31 plus one month can
 be March 3), and the final installment receives the cent remainder.
-Application-fee exclusion defaults to $100.00. Saving is atomic and preserves
+The as-of date defaults to the program enrollment start date. All fees are
+included, while payments, credits, payment adjustments and discounts are
+included through the as-of Customer Date, inclusive, for the selected program
+or stage. Undated payments or discounts must be corrected before generating.
+The live **To schedule** total uses these same inputs and calculation.
+When excluding the application fee, staff can adjust the amount excluded.
+Application-fee exclusion
+defaults to $100.00 for legacy learners and to the classified application
+fees for new enrollments. Saving is atomic and preserves
 displayed row order by regenerating scheduled-payment IDs, as Django did.
 Unedited invoice-date/percentage metadata is retained. Historical invalid or
 missing dates are not silently repaired; entered changes are validated.

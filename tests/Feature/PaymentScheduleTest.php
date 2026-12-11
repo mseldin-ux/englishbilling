@@ -45,12 +45,76 @@ class PaymentScheduleTest extends TestCase
         $template->forceFill(['paymentplan' => 'Three', 'monthslist' => '1,2,3'])->save();
         $response = $this->postJson("/students/{$this->student->id}/schedule/generate", [
             'template_id' => $template->id, 'start_date' => '2026-01-31',
-            'exclude_app_fee' => true, 'app_fee' => '100.00',
+            'as_of_date' => '2026-01-31', 'exclude_app_fee' => true, 'app_fee' => '100.00',
         ])->assertOk();
         $this->assertSame(['33.33', '33.33', '33.34'], array_column($response->json('payments'), 'paymentamount'));
         $this->assertSame(['2026-01-31', '2026-03-03', '2026-03-31'], array_column($response->json('payments'), 'paymentduedate'));
         $this->assertDatabaseCount('studentpaymentplans', 0);
         $this->assertDatabaseCount('anticipatedpayment', 0);
+    }
+
+    public function test_generation_accounts_for_dated_payments_discounts_and_adjustable_application_fee(): void
+    {
+        $template = new PaymentPlan;
+        $template->forceFill(['paymentplan' => 'One', 'monthslist' => '1'])->save();
+        foreach ([
+            ['Payment', '-70.00', '2026-01-31'],
+            ['Discount', '-20.00', '2026-01-30'],
+            ['Payment', '-30.00', '2026-02-01'],
+            ['Discount', '-10.00', '2026-02-01'],
+        ] as [$type, $amount, $date]) {
+            $transaction = new StudentTransaction;
+            $transaction->forceFill(['student_id' => $this->student->id, 'transactiontype' => $type,
+                'transactionamount' => $amount, 'transactiondate' => $date])->save();
+        }
+        $url = "/students/{$this->student->id}/schedule/generate";
+        $data = ['template_id' => $template->id, 'start_date' => '2026-03-01', 'as_of_date' => '2026-01-31',
+            'exclude_app_fee' => true, 'app_fee' => '50.00'];
+        $this->get("/students/{$this->student->id}/schedule")->assertOk()
+            ->assertSee('name="as_of_date" value="2026-01-31"', false)
+            ->assertSee('data-schedule-total', false)
+            ->assertSee('data-schedule-fees>200.00', false)
+            ->assertDontSee('name="app_fee_paid"', false);
+        $preview = "/students/{$this->student->id}/schedule/preview";
+        $this->postJson($preview, $data)->assertOk()->assertJsonPath('fees', '200.00')->assertJsonPath('total', '60.00');
+        $this->postJson($preview, [...$data, 'as_of_date' => '2026-02-01'])->assertOk()->assertJsonPath('total', '20.00');
+        $this->postJson($preview, [...$data, 'exclude_app_fee' => false])->assertOk()->assertJsonPath('total', '110.00');
+        $this->postJson($preview, [...$data, 'app_fee' => '100.00'])->assertOk()->assertJsonPath('total', '10.00');
+        $this->postJson($preview, [...$data, 'app_fee' => '0.00'])->assertOk()->assertJsonPath('total', '110.00');
+        $this->postJson($url, $data)->assertOk()->assertJsonPath('total', '60.00')
+            ->assertJsonPath('payments.0.paymentduedate', '2026-03-01');
+        $this->postJson($url, [...$data, 'as_of_date' => '2026-02-01'])->assertOk()
+            ->assertJsonPath('total', '20.00');
+        $this->postJson($url, [...$data, 'exclude_app_fee' => false])->assertOk()
+            ->assertJsonPath('total', '110.00');
+        $this->postJson($url, [...$data, 'app_fee' => '100.00'])->assertOk()->assertJsonPath('total', '10.00');
+        $this->postJson($url, [...$data, 'as_of_date' => '2026-02-30'])->assertUnprocessable()
+            ->assertJsonValidationErrors('as_of_date');
+    }
+
+    public function test_generation_rejects_undated_payments_instead_of_guessing(): void
+    {
+        $template = new PaymentPlan;
+        $template->forceFill(['paymentplan' => 'One', 'monthslist' => '1'])->save();
+        $payment = new StudentTransaction;
+        $payment->forceFill(['student_id' => $this->student->id, 'transactiontype' => 'Payment', 'transactionamount' => '-10.00'])->save();
+        $this->postJson("/students/{$this->student->id}/schedule/generate", [
+            'template_id' => $template->id, 'start_date' => '2026-01-31', 'as_of_date' => '2026-01-31',
+            'app_fee' => '0.00',
+        ])->assertUnprocessable()->assertJsonValidationErrors('as_of_date');
+        $this->postJson("/students/{$this->student->id}/schedule/preview", [
+            'as_of_date' => '2026-01-31', 'app_fee' => '0.00',
+        ])->assertUnprocessable()->assertJsonValidationErrors('as_of_date');
+    }
+
+    public function test_preview_can_show_zero_when_nothing_remains_to_schedule(): void
+    {
+        $discount = new StudentTransaction;
+        $discount->forceFill(['student_id' => $this->student->id, 'transactiontype' => 'Discount',
+            'transactionamount' => '-200.00', 'transactiondate' => '2026-01-31'])->save();
+        $data = ['as_of_date' => '2026-01-31', 'app_fee' => '0.00'];
+        $this->postJson("/students/{$this->student->id}/schedule/preview", $data)
+            ->assertOk()->assertJsonPath('fees', '200.00')->assertJsonPath('total', '0.00');
     }
 
     public function test_save_edit_and_erase_schedule_preserve_existing_metadata(): void

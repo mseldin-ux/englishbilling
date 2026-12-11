@@ -2,8 +2,14 @@
 
 (() => {
     const snapshots = new WeakMap();
+    const planPreviews = new WeakMap();
     const csrf = () => document.querySelector('meta[name="csrf-token"]').content;
-    const values = form => new Map(new FormData(form).entries());
+    const values = form => {
+        const data = new Map(new FormData(form).entries());
+        if (data.get('transactiontype') === '__other__') data.set('transactiontype', data.get('transactiontype_other')?.trim() || '');
+        data.delete('transactiontype_other');
+        return data;
+    };
     const ignored = new Set(['_token', '_method', 'version']);
 
     function initialize(root = document) {
@@ -26,9 +32,35 @@
             selector.addEventListener('change', update);
             update();
         });
+        root.querySelectorAll('[data-transaction-type]').forEach(select => toggleTransactionType(select));
         root.querySelectorAll('form[data-dirty]').forEach(form => snapshots.set(form, values(form)));
         root.querySelectorAll('[name="email_invoice"]').forEach(input => toggleInvoiceEmail(input));
+        const newTransaction = root.querySelector('#new-transactions');
+        if (newTransaction) updateTransactionDateWarning(newTransaction);
+        const generator = root.querySelector('#schedule-generator');
+        if (generator) queuePlanPreview(generator);
         updateRemaining();
+    }
+
+    function updateTransactionDateWarning(form) {
+        const customer = form.elements.transactiondate;
+        const processed = form.elements.processeddate;
+        const warning = form.closest('tr').querySelector('[data-transaction-date-warning]');
+        const day = 86400000;
+        const difference = customer.value && processed.value && customer.validity.valid && processed.validity.valid
+            ? Math.abs(Date.parse(`${customer.value}T00:00:00Z`) - Date.parse(`${processed.value}T00:00:00Z`)) / day
+            : 0;
+        warning.textContent = difference > 45
+            ? 'Warning: Customer Date and Our Date are more than 45 days apart. You can still save.'
+            : '';
+    }
+
+    function toggleTransactionType(select) {
+        const input = select.parentElement.querySelector('[data-transaction-type-other]');
+        const custom = select.value === '__other__';
+        input.hidden = !custom;
+        input.disabled = select.disabled || !custom;
+        input.required = custom && !select.disabled;
     }
 
     function toggleInvoiceEmail(input) {
@@ -144,7 +176,11 @@
             section.querySelector('.section-content').innerHTML = await response.text();
             initialize(section);
             message.textContent = '';
-            if (section.id === 'transactions') updateRemaining();
+            if (section.id === 'transactions') {
+                const generator = document.getElementById('schedule-generator');
+                if (generator) queuePlanPreview(generator);
+                updateRemaining();
+            }
             return true;
         } catch (error) {
             message.textContent = error.message;
@@ -190,20 +226,58 @@
     function updateRemaining() {
         const editor = document.querySelector('.schedule-editor');
         if (!editor) return;
-        const generator = document.getElementById('schedule-generator');
-        const fees = cents(editor.hasAttribute('data-stage-specific')
-            ? editor.dataset.fees : (document.querySelector('.ledger-summary')?.dataset.currentFees ?? editor.dataset.fees));
-        const fee = generator.elements.exclude_app_fee.checked ? cents(generator.elements.app_fee.value) : 0n;
         let total = 0n;
-        let valid = fees !== null && fee !== null;
+        let valid = true;
         document.querySelectorAll('#schedule-rows [data-payment-field="paymentamount"]').forEach(input => {
             const amount = cents(input.value);
             if (amount === null) valid = false;
             else total += amount;
         });
+        const generated = editor.dataset.planTarget !== undefined ? cents(editor.dataset.planTarget) : null;
         editor.querySelector('.remaining-amount').textContent = valid
-            ? `Remaining amount: ${money(fees - fee - total)}`
+            ? `Scheduled: ${money(total)}${generated === null ? '' : ` | Remaining amount: ${money(generated - total)}`}`
             : 'Remaining amount: enter valid amounts with at most two decimal places.';
+    }
+
+    function cancelPlanPreview(form) {
+        const state = planPreviews.get(form) || { version: 0 };
+        clearTimeout(state.timer);
+        state.version++;
+        planPreviews.set(form, state);
+        return state.version;
+    }
+
+    function applyPlanAmounts(form, result) {
+        const editor = form.closest('.schedule-editor');
+        editor.dataset.planTarget = result.total;
+        editor.querySelector('[data-schedule-fees]').textContent = result.fees;
+        const total = editor.querySelector('[data-schedule-total]');
+        total.setAttribute('role', 'status');
+        total.textContent = result.total;
+        updateRemaining();
+    }
+
+    function queuePlanPreview(form) {
+        const version = cancelPlanPreview(form);
+        const state = planPreviews.get(form);
+        const editor = form.closest('.schedule-editor');
+        delete editor.dataset.planTarget;
+        const total = editor.querySelector('[data-schedule-total]');
+        total.setAttribute('role', 'status');
+        total.textContent = 'Calculating...';
+        updateRemaining();
+        state.timer = setTimeout(async () => {
+            if (!form.isConnected || form.dataset.saving) return;
+            try {
+                const result = await request(form.dataset.previewUrl, Object.fromEntries(values(form)));
+                if (form.isConnected && state.version === version) applyPlanAmounts(form, result);
+            } catch (error) {
+                if (form.isConnected && state.version === version) {
+                    total.setAttribute('role', 'alert');
+                    total.textContent = `Unable to calculate: ${error.message}`;
+                }
+            }
+        }, 250);
     }
 
     function renumberPayments() {
@@ -244,6 +318,10 @@
 
     document.addEventListener('input', event => {
         const form = event.target.form;
+        if (form?.id === 'new-transactions' && ['transactiondate', 'processeddate'].includes(event.target.name)) {
+            updateTransactionDateWarning(form);
+        }
+        if (form?.id === 'schedule-generator' && ['as_of_date', 'app_fee'].includes(event.target.name)) queuePlanPreview(form);
         if (form?.dataset.emailPreviewUrl && ['email_subject', 'email_message'].includes(event.target.name)) {
             form.dataset.emailEdited = '1';
         }
@@ -253,6 +331,11 @@
 
     document.addEventListener('change', event => {
         const input = event.target;
+        if (input.form?.id === 'new-transactions' && ['transactiondate', 'processeddate'].includes(input.name)) {
+            updateTransactionDateWarning(input.form);
+        }
+        if (input.matches('[data-transaction-type]')) toggleTransactionType(input);
+        if (input.form?.id === 'schedule-generator' && ['as_of_date', 'app_fee', 'exclude_app_fee'].includes(input.name)) queuePlanPreview(input.form);
         if (input.name === 'invoice_template_id' && input.form?.dataset.emailPreviewUrl) {
             if (input.form.dataset.emailPreviewReady) prepareInvoiceEmail(input.form, true);
         }
@@ -318,10 +401,13 @@
             if (form.closest('section').querySelector('form[data-saving]')) return;
             if (document.querySelector('#schedule-rows tr') && !confirm('Replace the current schedule draft? It will not be saved until you click Save Payment Plan.')) return;
             const data = Object.fromEntries(values(form));
+            const previewVersion = cancelPlanPreview(form);
             const restore = lockControls([...form.closest('.schedule-editor').querySelectorAll('input, select, textarea, button')]);
             form.dataset.saving = '1';
+            let failed = false;
             try {
                 const result = await request(form.action, data);
+                if (planPreviews.get(form).version === previewVersion) applyPlanAmounts(form, result);
                 document.getElementById('schedule-rows').replaceChildren();
                 result.payments.forEach(payment => addPayment(payment));
                 document.getElementById('schedule-form').elements.paymentplandesc.value = result.description || '';
@@ -329,9 +415,11 @@
                 status(form, result.message);
             } catch (error) {
                 status(form, error.message, true);
+                failed = true;
             } finally {
                 restore();
                 delete form.dataset.saving;
+                if (failed || planPreviews.get(form).version !== previewVersion) queuePlanPreview(form);
             }
             return;
         }
@@ -415,6 +503,7 @@
                 }
                 else if (!form.dataset.invoiceEmailUrl && !form.hasAttribute('data-invoice-email')) {
                     form.reset();
+                    if (form.id === 'new-transactions') updateTransactionDateWarning(form);
                     if (form.dataset.emailPreviewUrl) {
                         delete form.dataset.emailPreviewReady;
                         delete form.dataset.emailEdited;
@@ -561,9 +650,11 @@
             const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
             form.elements.invoice_id.value = target.dataset.payInvoice;
             form.elements.processeddate.value = date;
+            updateTransactionDateWarning(form);
             form.elements.transactiontype.value = 'Payment';
+            toggleTransactionType(form.elements.transactiontype);
             form.elements.transactionamount.value = amount === null ? ''
-                : money(target.hasAttribute('data-payment-negative') ? -(amount < 0n ? -amount : amount) : amount);
+                : money(-(amount < 0n ? -amount : amount));
             form.elements.transactiondate.focus();
             form.scrollIntoView({ block: 'center' });
             dirty(form);

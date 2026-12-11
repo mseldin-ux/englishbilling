@@ -44,12 +44,14 @@ textarea, select { display: block; width: 100%; padding: .35rem; }
 .table-scroll { overflow-x: auto; }
 .record-table { font-size: 12px; }
 .record-table input:not([type=checkbox]) { width: 9rem; }
+.record-table input[data-transaction-type-other][hidden] { display: none; }
 .record-table input[type=date] { width: 10rem; }
 .record-table th, .record-table td { padding: .4rem; vertical-align: top; }
 .record-actions { min-width: 6rem; }
 .record-actions form { display: inline-block; }
 .record-actions a, .record-actions span { display: block; }
 .record-table .form-status { display: block; width: 7rem; white-space: normal; }
+.transaction-date-warning { display: block; color: #854500; }
 .dirty, tr:has(form.dirty) { background: #e1f2fc !important; }
 .save-bar { position: sticky; top: 0; background: white; border-bottom: 1px solid #aaa; padding: .6rem; z-index: 1; }
 .form-status, .section-status { margin: .5rem; font-size: 13px; white-space: pre-line; }

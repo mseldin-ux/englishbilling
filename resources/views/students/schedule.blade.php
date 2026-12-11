@@ -13,8 +13,8 @@
 @if(!$stageChoices || $selectedPeriod)
 <div class="schedule-editor" data-fees="{{ $fees }}" @if($stageChoices) data-stage-specific @endif>
 @if($student->current_enrollment_id)<p>This schedule and its fee total apply only to the current program/stage. Prior schedules are retained in the database.</p>@endif
-<p>TOTAL FEES: {{ $fees }} | <span class="remaining-amount"></span></p>
-<form id="schedule-generator" method="post" action="{{ route('schedule.generate', $student) }}">
+<p>Total fees (before discounts): <span data-schedule-fees>{{ $fees }}</span> | To schedule: <span data-schedule-total role="status">Calculating...</span> | <span class="remaining-amount"></span></p>
+<form id="schedule-generator" method="post" action="{{ route('schedule.generate', $student) }}" data-preview-url="{{ route('schedule.preview', $student) }}">
     @csrf
     @if($selectedPeriod)<input type="hidden" name="billing_period" value="{{ $selectedPeriod }}">@endif
     <label>Payment Plan Template
@@ -23,8 +23,10 @@
         </select>
     </label>
     <label>Start Date <input type="date" name="start_date" value="{{ $startDate?->format('Y-m-d') }}" required></label>
+    <label>Payments and discounts as of <input type="date" name="as_of_date" value="{{ $asOfDate?->format('Y-m-d') }}" required></label>
     <label class="inline"><input type="checkbox" name="exclude_app_fee" value="1" checked> Do not include app fee</label>
     <label class="inline">$ <input name="app_fee" class="compact" value="{{ $appFee }}" inputmode="decimal"></label>
+    <p class="hint">All fees are included regardless of date. Payments, credits, payment adjustments and discounts use Customer Date through the as-of date, inclusive. Adjust the app fee amount to exclude as needed.</p>
     <button>Create Plan</button>
     <span class="form-status" role="status"></span>
 </form>

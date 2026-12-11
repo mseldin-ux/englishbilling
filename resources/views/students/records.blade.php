@@ -21,8 +21,7 @@
         $currentFees = \App\Billing\Ledger::summary($currentTransactions)['fees'];
     @endphp
     <p class="ledger-summary" data-fees="{{ $summary['fees'] }}" data-current-fees="{{ $currentFees }}">BALANCE: {{ $student->balance ?? '0.00' }} | TOTAL FEES: {{ $summary['fees'] }} | PAID: {{ $summary['paid'] }}</p>
-    <datalist id="transaction-types">@foreach($types as $t)<option value="{{ $t }}"></option>@endforeach</datalist>
-    <p class="hint">Customer Date appears on statements. Our Date is the internal processed/deposit date. Amounts are signed: payments normally reduce the balance.</p>
+    <p class="hint">Customer Date appears on statements. Our Date is the internal processed/deposit date. Payment and discount amounts must be negative.</p>
     @if(!auth()->user()->canManageHistoricalTransactions())
         <p class="hint">Only Admin or Senior Staff can change transactions more than 30 days old. Age uses Our Date, or Customer Date if Our Date is missing.</p>
     @endif
@@ -49,6 +48,9 @@
         @foreach($fields as $name => [$label, $type])
         <td>
             @include('students.record-input', ['formId'=>$newForm,'value'=>'','creating'=>true])
+            @if($kind === 'transactions' && $name === 'processeddate')
+                <span class="transaction-date-warning" data-transaction-date-warning role="status" aria-live="polite"></span>
+            @endif
         </td>
         @endforeach
         @if($student->current_enrollment_id)
