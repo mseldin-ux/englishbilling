@@ -461,6 +461,8 @@
                 return;
             }
             const data = changedData(form);
+            if (form.id === 'student-form' && Object.hasOwn(data, 'graddate')
+                && !confirm('Changing the expected graduation date may alter report calculations. Consider changing the actual graduation date instead. Continue?')) return;
             if (form.id === 'new-invoices' && data.open_invoice === '1' && !form.dataset.invoiceEmailUrl) {
                 invoiceTab = window.open('about:blank', '_blank');
                 if (invoiceTab) invoiceTab.opener = null;
@@ -527,6 +529,14 @@
             }
             snapshots.set(form, values(form));
             if (result.version) form.elements.version.value = result.version;
+            if (result.historyHtml) {
+                const history = document.getElementById('student-history');
+                if (history) {
+                    const template = document.createElement('template');
+                    template.innerHTML = result.historyHtml;
+                    history.replaceWith(template.content.firstElementChild);
+                }
+            }
             if (result.enrollmentHtml) {
                 const history = document.getElementById('enrollment-history');
                 if (history && !history.querySelector('form.dirty')) {

@@ -1,7 +1,12 @@
-<fieldset><legend>{{ $heading }}</legend>
+<fieldset @if($heading === 'Practicum Internship Info' && !$student->exists) data-practicum-fields @endif><legend>{{ $heading }}</legend>
+    @if($heading === 'Practicum Internship Info' && !$student->exists)
+        <label><input type="checkbox" name="sponsor_same_as_practicum" value="1" data-sponsor-same @checked(old('sponsor_same_as_practicum'))> Sponsor information is the same as the practicum site</label>
+        <p class="hint">The sponsor school, address, contact, phone, and email will be copied to the practicum site when the learner is created.</p>
+    @endif
     <div class="field-grid">
     @php $column = 0; @endphp
     @foreach($fields as $name => $field)
+        @if(($recordsNamesRow ?? false) && $name === 'first_name')<div class="records-name-fields">@endif
         @php
             $raw = $student->exists ? $student->getRawOriginal($name) : ($student->getAttributes()[$name] ?? null);
             $formatted = match ($field[1]) {
@@ -15,8 +20,9 @@
             $help = ($field[1] === 'checkbox' || $asCheckbox)
                 ? (\App\Billing\StudentFields::CHECKBOX_HELP[$name] ?? null) : null;
             $wide = $field[1] === 'textarea';
-            $alignEnd = ! $wide && $column === 1;
-            $column = $wide ? 0 : 1 - $column;
+            $nameInRow = ($recordsNamesRow ?? false) && in_array($name, ['first_name', 'middle_name', 'last_name'], true);
+            $alignEnd = ! $nameInRow && ! $wide && $column === 1;
+            $column = ($wide || $nameInRow) ? 0 : 1 - $column;
         @endphp
         <div class="field-row {{ $wide ? 'wide-field' : '' }} {{ $alignEnd ? 'help-align-end' : '' }}">
             <span>
@@ -38,7 +44,7 @@
                     <option value="0" @selected($value !== null && $value !== '' && (int) $value === 0)>No</option>
                 </select>
             @elseif($field[1] === 'textarea')
-                <textarea name="{{ $name }}" id="student-field-{{ $name }}" rows="2">{{ $value }}</textarea>
+                <textarea name="{{ $name }}" id="student-field-{{ $name }}" rows="{{ $name === 'delivery_method' ? 4 : 2 }}">{{ $value }}</textarea>
             @elseif($field[1] === 'choice')
                 <select name="{{ $name }}" id="student-field-{{ $name }}">
                     <option value="" @selected($value === null || $value === '')>Not specified</option>
@@ -72,6 +78,7 @@
                     @if($field[1] === 'money') inputmode="decimal" @endif>
             @endif
         </div>
+        @if(($recordsNamesRow ?? false) && $name === 'last_name')</div>@endif
     @endforeach
     </div>
 </fieldset>

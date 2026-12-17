@@ -10,7 +10,7 @@ final class StudentFields
 
     public const SCHOOL_TYPES = ['private', 'public', 'charter', 'magnet'];
 
-    public const RECORD_CHECKBOXES = ['self_directed', 'comp_college', 'ec_overview', 'alternative_practicum', 'coaching'];
+    public const RECORD_CHECKBOXES = ['self_directed', 'comp_college', 'ec_overview', 'associate', 'auditing', 'alternative_practicum', 'coaching'];
 
     public const GROUPS = [
         'Learner and contact information' => [
@@ -49,7 +49,7 @@ final class StudentFields
             'flag' => ['ACCOUNT FLAGGED', 'flag'],
             'archived' => ['Archived', 'checkbox'],
             'pmt_type' => ['Pmt Type', 'text', 255],
-            'delivery_method' => ['Delivery Method', 'text', 255],
+            'delivery_method' => ['Private payment notes', 'textarea'],
         ],
         'Status and comments' => [
             'studentcomments' => ['Comments', 'textarea'],
@@ -72,6 +72,7 @@ final class StudentFields
         'Sponsor and notes' => [
             'sponsored' => ['Sponsored', 'checkbox'],
             'school_type' => ['Type of school', 'choice', self::SCHOOL_TYPES],
+            'sponsorschool' => ['Sponsor school', 'text', 255],
             'sponsor_contact' => ['Sponsor contact', 'text', 255],
             'sponsor_full_address' => ['Sponsor full address', 'text', 255],
             'sponsor_email' => ['Sponsor email', 'text', 128],
@@ -99,12 +100,13 @@ final class StudentFields
         'birth_date' => ['Birthday', 'date'],
         'address_line_2' => ['Address Line 2', 'text', 255],
         'access_status_code' => ['Records Status (Access)', 'access_status'],
-        'access_change_date' => ['Access Change Date', 'datetime'],
+        'access_change_date' => ['Access Change Date', 'date'],
         'self_pay' => ['Self Pay', 'nullable_boolean'],
         'combination_payment' => ['Combination Payment', 'nullable_boolean'],
         'comp_college' => ['College degree', 'nullable_boolean'],
         'ec_overview' => ['EC Overview', 'nullable_boolean'],
-        'associate' => ['Associate', 'text', 255],
+        'associate' => ['Associate', 'nullable_boolean'],
+        'auditing' => ['Auditing', 'nullable_boolean'],
     ];
 
     public const CHECKBOX_HELP = [
@@ -125,6 +127,8 @@ final class StudentFields
         'self_directed' => 'Checked means the learner does not have a supervising teacher.',
         'comp_college' => 'Checked means the learner has a bachelor’s degree.',
         'ec_overview' => 'Checked means the learner has taken the EC Overview course.',
+        'associate' => 'Checked means the learner is in the associate certificate program rather than the full certificate program. Unspecified is treated as No.',
+        'auditing' => 'Checked means the learner is taking the program without credit. Unspecified is treated as No.',
         'alternative_practicum' => 'Checked means the learner needs an alternative practicum.',
         'coaching' => 'Checked means the learner needs coaching.',
     ];
@@ -150,5 +154,19 @@ final class StudentFields
         $rules['hasenrolled'] = ['sometimes', 'required', 'boolean'];
 
         return $rules;
+    }
+
+    public static function copySponsorToPracticum(array $data): array
+    {
+        if (! empty($data['sponsor_same_as_practicum'])) {
+            foreach (['school' => 'sponsorschool', 'practicum_address' => 'sponsor_full_address',
+                'practicum_hos_name' => 'sponsor_contact', 'practicum_hos_phone' => 'sponsor_phone',
+                'practicum_hos_email' => 'sponsor_email'] as $target => $source) {
+                $data[$target] = $data[$source] ?? null;
+            }
+        }
+        unset($data['sponsor_same_as_practicum']);
+
+        return $data;
     }
 }

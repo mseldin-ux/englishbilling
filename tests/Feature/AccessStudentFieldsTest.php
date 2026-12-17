@@ -24,9 +24,9 @@ class AccessStudentFieldsTest extends TestCase
         return [
             'maiden_name' => 'Synthetic Former Name', 'birth_date' => '1990-02-28',
             'address_line_2' => 'Suite 200', 'access_status_code' => 3,
-            'access_change_date' => '2026-11-04T13:14:15.123456',
+            'access_change_date' => '2026-11-04',
             'self_pay' => true, 'combination_payment' => false, 'self_directed' => null,
-            'comp_college' => true, 'associate' => 'Synthetic Associate',
+            'comp_college' => true, 'associate' => true,
             'phone' => '555-0100', 'phonelabel' => 'Home',
             'phone2' => '555-0101', 'phone2label' => 'Cell',
         ];
@@ -54,13 +54,13 @@ class AccessStudentFieldsTest extends TestCase
         ]);
     }
 
-    public function test_new_students_accept_all_new_fields_and_preserve_nullable_values_and_timestamps(): void
+    public function test_new_students_accept_all_new_fields_and_preserve_nullable_values_and_dates(): void
     {
         $this->actingAs(User::factory()->create());
         $this->post('/students', ['first_name' => 'Created', ...$this->data()])->assertRedirect();
         $student = Student::where('first_name', 'Created')->firstOrFail();
         $this->assertSame('1990-02-28', $student->birth_date->format('Y-m-d'));
-        $this->assertSame('2026-11-04 13:14:15.123456', $student->access_change_date->format('Y-m-d H:i:s.u'));
+        $this->assertSame('2026-11-04', $student->getRawOriginal('access_change_date'));
         $this->assertTrue($student->self_pay);
         $this->assertFalse($student->combination_payment);
         $this->assertNull($student->self_directed);
@@ -108,8 +108,7 @@ class AccessStudentFieldsTest extends TestCase
     {
         $student = $this->learner();
         $this->save($student, $this->data())->assertOk();
-        $response = $this->get('/detail/'.$student->id)->assertOk()->assertSee('2026-11-04T13:14:15', false)
-            ->assertDontSee('2026-11-04T13:14:15.123456', false);
+        $response = $this->get('/detail/'.$student->id)->assertOk()->assertSee('2026-11-04', false);
         foreach (BillingTables::STUDENT_ADDITIONS as $field) {
             $this->assertSame(1, substr_count($response->getContent(), 'id="student-field-'.$field.'"'));
         }
@@ -118,10 +117,10 @@ class AccessStudentFieldsTest extends TestCase
         $this->assertSame('Home', $student->fresh()->phonelabel);
         $this->assertSame('Synthetic Former Name', $student->fresh()->maiden_name);
         $this->save($student, [
-            'access_change_date' => '2026-11-04T13:14:15',
+            'access_change_date' => '2026-11-04',
             'birth_date' => '1990-02-28',
         ])->assertOk();
-        $this->assertSame('2026-11-04 13:14:15.123456', $student->fresh()->access_change_date->format('Y-m-d H:i:s.u'));
+        $this->assertSame('2026-11-04', $student->fresh()->getRawOriginal('access_change_date'));
         $this->save($student, array_fill_keys(BillingTables::STUDENT_ADDITIONS, null))->assertOk();
         foreach (BillingTables::STUDENT_ADDITIONS as $field) {
             $this->assertNull($student->fresh()->getAttribute($field));
@@ -154,20 +153,30 @@ class AccessStudentFieldsTest extends TestCase
         DB::table('students')->where('id', $student->id)->update(['access_status_code' => 12]);
     }
 
+    public function test_status_date_migration_discards_existing_time(): void
+    {
+        $migration = require database_path('migrations/2026_12_16_223231_update_student_sponsor_and_status_fields.php');
+        $migration->down();
+        $id = DB::table('students')->insertGetId(['access_change_date' => '2026-11-04 13:14:15.123456']);
+        $migration->up();
+        $this->assertSame('2026-11-04', substr(DB::table('students')->where('id', $id)->value('access_change_date'), 0, 10));
+        $this->assertStringNotContainsString('13:14:15', DB::table('students')->where('id', $id)->value('access_change_date'));
+    }
+
     public function test_new_fields_use_existing_student_lock_and_optimistic_version_checks(): void
     {
         $student = $this->learner();
         $version = RecordVersion::of($student->fresh());
-        $this->save($student, ['associate' => 'Updated'])->assertOk();
+        $this->save($student, ['associate' => true])->assertOk();
         $this->patchJson("/students/{$student->id}", [
-            'version' => $version, 'associate' => 'Stale',
+            'version' => $version, 'associate' => false,
         ])->assertUnprocessable()->assertJsonValidationErrors('version');
         $this->actingAs(User::factory()->create())
             ->withCookie(config('session.cookie'), str_repeat('r', 40))->withHeader('X-Student-Lock', '');
         $this->get('/detail/'.$student->id)->assertOk()->assertViewHas('editLock', fn ($lock) => ! $lock['owned']);
         $this->save($student, ['phone2' => 'Forbidden'])->assertStatus(423);
         $this->assertNull($student->fresh()->phone2);
-        $this->assertSame('Updated', $student->fresh()->associate);
+        $this->assertTrue($student->fresh()->associate);
     }
 
     public function test_additional_address_line_reaches_documents_without_changing_sponsor_billto(): void
@@ -179,5 +188,16 @@ class AccessStudentFieldsTest extends TestCase
         $this->get("/students/{$student->id}/statement")->assertOk()->assertSee('Suite &lt;200&gt;', false);
         $this->save($student, ['sponsored' => true, 'sponsor_full_address' => 'Sponsor Address'])->assertOk();
         $this->assertSame('Sponsor Address', BillingDocument::data($student->fresh())['address']);
+    }
+
+    public function test_private_payment_notes_accept_long_text_in_the_detailed_view(): void
+    {
+        $student = $this->learner();
+        $page = $this->get('/detail/'.$student->id)->assertOk()->assertSee('Private payment notes')
+            ->assertSee('<textarea name="delivery_method"', false)->assertDontSee('Delivery Method');
+        $this->withHeader('X-Student-Lock', $page->viewData('editLock')['token']);
+        $notes = trim(str_repeat('Private payment note. ', 30));
+        $this->save($student, ['delivery_method' => $notes])->assertOk();
+        $this->assertSame($notes, $student->fresh()->delivery_method);
     }
 }

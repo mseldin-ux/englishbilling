@@ -158,7 +158,7 @@ class LegacyImportTest extends TestCase
         $user = User::factory()->create();
         DB::table('invoices')->where('id', 30)->update(['emailed_at' => '2026-11-19 12:00:00', 'pdf_name' => '30-20-SS.pdf']);
         DB::table('students')->where('id', 20)->update([
-            'associate' => 'Preserved', 'originalcohort' => 'Original', 'phone2' => '123',
+            'associate' => 1, 'originalcohort' => 'Original', 'phone2' => '123',
             'school' => 'Local school', 'practicum_address' => "123 Main\nRoom 2",
             'practicum_hos_name' => 'Head', 'practicum_hos_phone' => '555-0100', 'practicum_hos_email' => 'head@example.test',
             'practicum_teacher_name' => 'Teacher', 'practicum_teacher_contact' => "Phone or email\nAfternoons",
@@ -185,7 +185,7 @@ class LegacyImportTest extends TestCase
 
         $this->assertSame('refresh_applied', $report['mode']);
         $this->assertDatabaseHas('students', ['id' => 20, 'first_name' => 'Updated',
-            'associate' => 'Preserved', 'originalcohort' => 'Original', 'phone2' => '123',
+            'associate' => 1, 'originalcohort' => 'Original', 'phone2' => '123',
             'school' => 'Source school', 'practicum_address' => "123 Main\nRoom 2",
             'practicum_hos_name' => 'Head', 'practicum_hos_phone' => '555-0100', 'practicum_hos_email' => 'head@example.test',
             'practicum_teacher_name' => 'Teacher', 'practicum_teacher_contact' => "Phone or email\nAfternoons",
@@ -366,10 +366,10 @@ class LegacyImportTest extends TestCase
             $this->assertNull(Student::findOrFail(20)->getAttribute($field));
         }
         DB::table('students')->where('id', 20)->update([
-            'associate' => 'Owner-imported value', 'access_status_code' => 3, 'originalcohort' => 'Original cohort',
+            'associate' => 1, 'access_status_code' => 3, 'originalcohort' => 'Original cohort',
         ]);
         $this->assertSame($report['tables'], $this->importer()->run(true)['tables']);
-        $this->assertSame('Owner-imported value', Student::findOrFail(20)->associate);
+        $this->assertTrue(Student::findOrFail(20)->associate);
         $this->assertSame('Original cohort', Student::findOrFail(20)->originalcohort);
     }
 

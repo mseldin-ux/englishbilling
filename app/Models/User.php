@@ -46,12 +46,22 @@ class User extends Authenticatable
         return $this->is_admin || $this->access_level === 'staff';
     }
 
+    public function canEditInvoiceTemplates(): bool
+    {
+        return $this->canAccessBilling();
+    }
+
     public function canManageInvoiceTemplates(): bool
     {
         return $this->is_admin || $this->access_level === 'staff';
     }
 
     public function canManageHistoricalTransactions(): bool
+    {
+        return $this->is_admin || $this->access_level === 'staff';
+    }
+
+    public function canManageStatusHistory(): bool
     {
         return $this->is_admin || $this->access_level === 'staff';
     }

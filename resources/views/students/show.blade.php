@@ -40,6 +40,7 @@
     @include('students.fields')
     <button>Save All Changes</button>
 </form>
+@include('students.history')
 
 <dialog id="sponsor-email-dialog">
     <h2>Sponsor email required</h2>

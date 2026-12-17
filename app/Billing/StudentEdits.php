@@ -20,9 +20,6 @@ final class StudentEdits
                 $current = $locked->getAttribute($field);
                 if ($current instanceof \DateTimeInterface && $current->format('Y-m-d') === $value) {
                     unset($data[$field]);
-                } elseif ($field === 'access_change_date' && $current instanceof \DateTimeInterface
-                    && $current->format('Y-m-d\TH:i:s') === (strlen($value ?? '') === 16 ? $value.':00' : $value)) {
-                    unset($data[$field]);
                 } elseif ($value === null && $current === '') {
                     unset($data[$field]);
                 }
@@ -33,6 +30,7 @@ final class StudentEdits
             if ($initialize && ($locked->transactions()->exists() || $locked->invoices()->exists())) {
                 Enrollments::error('Use Start new program enrollment below to preserve this learner\'s existing billing history when changing to a staged program.');
             }
+            $historyBefore = StudentHistory::snapshot($locked);
             $before = $locked->getRawOriginal();
             $locked->forceFill($data)->save();
             if ($initialize) {
@@ -40,6 +38,7 @@ final class StudentEdits
             } else {
                 Enrollments::syncStatus($locked, $before);
             }
+            StudentHistory::record($locked->fresh(), $historyBefore);
 
             return $locked->fresh();
         });

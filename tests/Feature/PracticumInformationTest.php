@@ -73,4 +73,25 @@ class PracticumInformationTest extends TestCase
             'practicum_notes' => null])->assertOk();
         $this->assertNull($student->fresh()->practicum_notes);
     }
+
+    public function test_both_creation_views_copy_sponsor_information_only_when_requested(): void
+    {
+        $this->actingAs(User::factory()->create(['access_level' => 'staff']));
+        $sponsor = ['sponsorschool' => 'Sponsor School', 'sponsor_full_address' => 'Sponsor Address',
+            'sponsor_contact' => 'Sponsor Contact', 'sponsor_phone' => '555-0123', 'sponsor_email' => 'sponsor@example.test'];
+        foreach (['/create' => '/students', '/records/create' => '/records'] as $form => $url) {
+            $this->get($form)->assertOk()->assertSee('Sponsor information is the same as the practicum site')
+                ->assertSee('Sponsor school')->assertSee('sponsor-practicum.js');
+            $this->post($url, ['first_name' => $url, ...$sponsor, 'school' => 'Override',
+                'sponsor_same_as_practicum' => 1])->assertSessionHasNoErrors();
+            $student = Student::where('first_name', $url)->firstOrFail();
+            $this->assertSame('Sponsor School', $student->school);
+            $this->assertSame('Sponsor Address', $student->practicum_address);
+            $this->assertSame('Sponsor Contact', $student->practicum_hos_name);
+            $this->assertSame('555-0123', $student->practicum_hos_phone);
+            $this->assertSame('sponsor@example.test', $student->practicum_hos_email);
+            $this->post($url, ['first_name' => $url.' separate', ...$sponsor, ...$this->values()])->assertSessionHasNoErrors();
+            $this->assertSame('Montessori School', Student::where('first_name', $url.' separate')->firstOrFail()->school);
+        }
+    }
 }

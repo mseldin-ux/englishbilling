@@ -18,6 +18,7 @@ use App\Http\Controllers\RecordsController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\SessionController;
 use App\Http\Controllers\StudentController;
+use App\Http\Controllers\StudentHistoryController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\UtilitiesController;
 use App\Http\Controllers\WorkflowController;
@@ -73,6 +74,8 @@ Route::middleware(['auth', 'user-access', 'staff-session'])->group(function () {
     Route::post('/records', [RecordsController::class, 'store'])->name('workspace.store');
     Route::get('/records/{student}/edit', [RecordsController::class, 'edit'])->name('workspace.edit');
     Route::post('/records/{student}/claim', [RecordsController::class, 'claim'])->name('workspace.claim');
+    Route::patch('/records/{student}/status-history/{event}', [StudentHistoryController::class, 'update'])->whereNumber('event')->middleware('student-lock')->name('workspace.status-history.update');
+    Route::delete('/records/{student}/status-history/{event}', [StudentHistoryController::class, 'destroy'])->whereNumber('event')->middleware('student-lock')->name('workspace.status-history.destroy');
     Route::patch('/records/{student}', [RecordsController::class, 'update'])->middleware('student-lock')->name('workspace.update');
     Route::get('/records/{student}/lock', [LockController::class, 'status'])->name('workspace.status');
     Route::post('/records/{student}/release', [LockController::class, 'release'])->name('workspace.release');
@@ -125,6 +128,7 @@ Route::middleware(['auth', 'user-access', 'staff-session'])->group(function () {
     Route::post('/admin/locks/release', [LockController::class, 'forceRelease'])->middleware('admin')->name('locks.force-release');
     Route::resource('users', UserController::class)->except('show')->middleware('admin');
     Route::get('/browse', [StudentController::class, 'index'])->name('students.index');
+    Route::get('/browse/export', [StudentController::class, 'export'])->name('students.export');
     Route::post('/students/{student}/enrollments', [EnrollmentController::class, 'store'])->middleware('student-lock')->name('enrollments.store');
     Route::get('/admin/stage-settings', [EnrollmentController::class, 'settings'])->middleware('admin')->name('enrollments.settings');
     Route::put('/admin/stage-settings', [EnrollmentController::class, 'saveSettings'])->middleware('admin')->name('enrollments.settings.save');

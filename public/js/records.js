@@ -6,7 +6,14 @@
         let submitted = false;
         form.addEventListener('input', () => form.classList.add('dirty'));
         form.addEventListener('change', () => form.classList.add('dirty'));
-        form.addEventListener('submit', () => submitted = true);
+        form.addEventListener('submit', event => {
+            if (form.hasAttribute('data-confirm-grad-date') && form.elements.graddate.value !== form.elements.graddate.defaultValue
+                && !confirm('Changing the expected graduation date may alter report calculations. Consider changing the actual graduation date instead. Continue?')) {
+                event.preventDefault();
+                return;
+            }
+            submitted = true;
+        });
         window.addEventListener('beforeunload', event => {
             if (form.classList.contains('dirty') && !submitted) {
                 event.preventDefault();
@@ -18,6 +25,7 @@
     if (!table) return;
     const fields = JSON.parse(document.getElementById('records-fields').textContent);
     const statuses = JSON.parse(document.getElementById('records-statuses').textContent);
+    const programs = JSON.parse(document.getElementById('records-programs').textContent);
     const searchFields = JSON.parse(document.getElementById('records-search-fields').textContent);
     const initialFilters = JSON.parse(document.getElementById('records-initial-filters').textContent);
     const filterContainer = document.getElementById('records-filters');
@@ -45,12 +53,13 @@
             if (match.value === 'blank') return;
             const type = searchFields[field.value][1];
             function control(key, caption) {
-                const select = ['nullable_boolean', 'access_status', 'choice'].includes(type);
+                const select = ['nullable_boolean', 'access_status', 'choice', 'program'].includes(type);
                 const input = document.createElement(select ? 'select' : 'input');
                 input.name = `filters[${index}][${key}]`;
                 if (select) {
                     input.add(new Option('Empty (null)', ''));
-                    const options = type === 'access_status' ? statuses.map(s => [s.id, s.status])
+                    const options = type === 'program' ? programs.map(p => [p.id, p.program])
+                        : type === 'access_status' ? statuses.map(s => [s.id, s.status])
                         : type === 'choice' ? searchFields[field.value][2].map(value => [value, value]) : [[1, 'True'], [0, 'False']];
                     for (const [value, text] of options) input.add(new Option(text, value));
                 } else {
@@ -70,7 +79,7 @@
             match.replaceChildren();
             const options = ['date', 'datetime', 'integer'].includes(type)
                 ? [['exact', 'Equals'], ['range', 'Range (inclusive)'], ['blank', 'Empty (null)']]
-                : ['nullable_boolean', 'access_status', 'choice'].includes(type)
+                : ['nullable_boolean', 'access_status', 'choice', 'program'].includes(type)
                     ? [['exact', 'Equals'], ['blank', 'Empty (null)']]
                     : [['contains', 'Contains'], ['exact', 'Exact'], ['blank', 'Blank / not specified']];
             for (const [value, text] of options) match.add(new Option(text, value));
@@ -122,6 +131,7 @@
     function display(name, value) {
         const type = fields[name][1];
         if (type === 'access_status') return statuses.find(s => String(s.id) === String(value))?.status || '';
+        if (type === 'program') return programs.find(p => String(p.id) === String(value))?.program || '';
         if (type === 'nullable_boolean') return value === null || value === '' ? '' : (Number(value) ? 'Yes' : 'No');
         return value ?? '';
     }
@@ -147,11 +157,12 @@
                 continue;
             }
             const type = field[1];
-            const control = document.createElement(['access_status', 'choice'].includes(type) ? 'select' : type === 'textarea' ? 'textarea' : 'input');
+            const control = document.createElement(['access_status', 'choice', 'program'].includes(type) ? 'select' : type === 'textarea' ? 'textarea' : 'input');
             control.name = name;
             control.setAttribute('aria-label', field[0]);
             if (control.tagName === 'SELECT') {
-                const options = type === 'access_status' ? statuses.map(s => [s.id,s.status]) : field[2].map(value => [value,value]);
+                const options = type === 'program' ? programs.map(p => [p.id,p.program])
+                    : type === 'access_status' ? statuses.map(s => [s.id,s.status]) : field[2].map(value => [value,value]);
                 for (const [value,label] of [['','Not specified'], ...options]) control.add(new Option(label,value));
             } else {
                 if (control.tagName === 'INPUT') control.type = type === 'date' ? 'date' : type === 'datetime' ? 'datetime-local' : 'text';
@@ -195,6 +206,8 @@
                 const data = {version:editing.version};
                 row.querySelectorAll('[data-field] input, [data-field] select, [data-field] textarea').forEach(c =>
                     data[c.name] = c.type === 'checkbox' ? (c.checked ? '1' : '0') : c.value);
+                if (data.graddate !== (editing.values.graddate ?? '')
+                    && !confirm('Changing the expected graduation date may alter report calculations. Consider changing the actual graduation date instead. Continue?')) return;
                 const result = await call(row.dataset.base,'PATCH',data);
                 editing.values = result.values;
                 editing.version = result.version;

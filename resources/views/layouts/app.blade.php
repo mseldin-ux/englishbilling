@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>English Billing System</title>
-    <link rel="stylesheet" href="{{ asset('css/billing.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/billing.css') }}?v={{ hash_file('sha256', public_path('css/billing.css')) }}">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     @if(auth()->check() && auth()->user()->canAccessBilling())
         <script src="{{ asset('js/billing.js') }}?v={{ hash_file('sha256', public_path('js/billing.js')) }}" defer></script>
@@ -73,6 +73,7 @@
         <label>Minimum amount <input name="invoice_amount_min" inputmode="decimal"></label>
         <label>Maximum amount <input name="invoice_amount_max" inputmode="decimal"></label>
         <button>Search</button>
+        <button type="submit" formaction="{{ route('students.export') }}">Download matching records (TSV)</button>
         <button type="button" data-close-dialog>Close</button>
     </form>
 </dialog>
@@ -91,6 +92,7 @@
         <label>Minimum amount <input name="transaction_amount_min" inputmode="decimal"></label>
         <label>Maximum amount <input name="transaction_amount_max" inputmode="decimal"></label>
         <button>Search</button>
+        <button type="submit" formaction="{{ route('students.export') }}">Download matching records (TSV)</button>
         <button type="button" data-close-dialog>Close</button>
     </form>
 </dialog>

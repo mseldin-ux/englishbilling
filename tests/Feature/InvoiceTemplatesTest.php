@@ -80,7 +80,7 @@ class InvoiceTemplatesTest extends TestCase
     public function test_other_levels_cannot_manage_invoice_templates_or_use_the_old_default_editor(): void
     {
         $template = InvoiceEmail::templates()->firstOrFail();
-        foreach (['billing_no_reports', 'records', 'forms'] as $level) {
+        foreach (['records', 'forms'] as $level) {
             $this->actingAs(User::factory()->create(['access_level' => $level]));
             if ($level !== 'forms') {
                 $this->get('/email-templates')->assertOk()->assertDontSee('Invoice email templates');
@@ -94,6 +94,22 @@ class InvoiceTemplatesTest extends TestCase
             $this->get('/email-templates/invoice-email')->assertForbidden();
             $this->put('/email-templates/invoice-email', [])->assertForbidden();
         }
+    }
+
+    public function test_billing_staff_can_view_and_edit_invoice_templates(): void
+    {
+        $this->actingAs(User::factory()->create(['access_level' => 'billing_no_reports']));
+        $template = InvoiceEmail::templates()->firstOrFail();
+        $this->get('/email-templates')->assertOk()->assertSee('Invoice email templates');
+        $this->get('/invoice-templates')->assertOk()->assertDontSee('Create invoice template')->assertDontSee('>Delete<', false);
+        $this->get('/invoice-templates/'.$template->id.'/edit')->assertOk();
+        $this->put('/invoice-templates/'.$template->id, ['version' => RecordVersion::of($template),
+            'invoice_name' => 'Billing update', 'subject' => 'Invoice {invoice_id}', 'body' => 'Hello {learner_name}'])
+            ->assertSessionHasNoErrors();
+        $this->assertSame('Billing update', $template->fresh()->invoice_name);
+        $this->get('/invoice-templates/create')->assertForbidden();
+        $this->post('/invoice-templates', [])->assertForbidden();
+        $this->delete('/invoice-templates/'.$template->id, [])->assertForbidden();
     }
 
     public function test_staff_choose_template_for_new_and_existing_invoices_and_can_send_edits(): void

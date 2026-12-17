@@ -66,6 +66,32 @@ class EnrollmentFlagTest extends TestCase
         $this->postJson('/students', ['hasenrolled' => null])->assertUnprocessable()->assertJsonValidationErrors('hasenrolled');
     }
 
+    public function test_billing_export_uses_submitted_and_saved_search_filters(): void
+    {
+        $this->actingAs(User::factory()->create(['access_level' => 'billing_no_reports']));
+        DB::table('students')->insert([
+            ['first_name' => 'Alpha', 'cohort' => 'One'],
+            ['first_name' => 'Beta', 'cohort' => 'Two'],
+        ]);
+        $this->get('/browse?cohort=One')->assertOk()->assertSee('Alpha')->assertDontSee('Beta');
+        $saved = $this->get('/browse/export')->assertOk()->streamedContent();
+        $this->assertStringContainsString('Alpha', $saved);
+        $this->assertStringNotContainsString('Beta', $saved);
+        $submitted = $this->get('/browse/export?cohort=Two')->assertOk()->streamedContent();
+        $this->assertStringContainsString('Beta', $submitted);
+        $this->assertStringNotContainsString('Alpha', $submitted);
+        $this->assertStringContainsString("\"User ID\"\tStatus\tBalance\t", $submitted);
+        $alpha = DB::table('students')->where('first_name', 'Alpha')->value('id');
+        $invoice = DB::table('invoices')->insertGetId(['student_id' => $alpha, 'amount' => 42]);
+        $transaction = DB::table('studenttransactions')->insertGetId(['student_id' => $alpha, 'transactionamount' => -42]);
+        foreach (['invoice_search=1&invoice_number='.$invoice, 'transaction_search=1&transaction_number='.$transaction] as $filter) {
+            $text = $this->get('/browse/export?'.$filter)->assertOk()->streamedContent();
+            $this->assertStringContainsString('Alpha', $text);
+            $this->assertStringNotContainsString('Beta', $text);
+        }
+        $this->actingAs(User::factory()->create(['access_level' => 'records']))->get('/browse/export')->assertForbidden();
+    }
+
     public function test_detail_validates_merged_record_and_records_view_can_edit_intake(): void
     {
         $this->actingAs(User::factory()->create(['is_admin' => true]));

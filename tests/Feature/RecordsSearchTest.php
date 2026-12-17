@@ -19,9 +19,9 @@ class RecordsSearchTest extends TestCase
         $this->actingAs(User::factory()->create(['access_level' => 'records']));
         DB::table('students')->insert([
             ['id' => 101, 'first_name' => 'Alpha', 'city' => 'Boston', 'access_status_code' => 3,
-                'self_pay' => true, 'birth_date' => '1990-01-01', 'access_change_date' => '2026-11-04 23:59:59'],
+                'self_pay' => true, 'birth_date' => '1990-01-01', 'access_change_date' => '2026-11-04'],
             ['id' => 102, 'first_name' => 'Beta', 'city' => 'Boston', 'access_status_code' => 7,
-                'self_pay' => false, 'birth_date' => '1990-12-31', 'access_change_date' => '2026-11-05 00:00:00'],
+                'self_pay' => false, 'birth_date' => '1990-12-31', 'access_change_date' => '2026-11-05'],
             ['id' => 103, 'first_name' => 'Gamma', 'city' => 'Chicago', 'access_status_code' => null,
                 'self_pay' => null, 'birth_date' => null, 'access_change_date' => null],
         ]);

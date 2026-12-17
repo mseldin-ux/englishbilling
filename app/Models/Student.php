@@ -15,9 +15,7 @@ class Student extends BillingModel
 
     protected function accessChangeDate(): Attribute
     {
-        return Attribute::make(
-            set: fn ($value) => $value === null ? null : CarbonImmutable::parse($value)->format('Y-m-d H:i:s.u'),
-        );
+        return Attribute::make(set: fn ($value) => $value === null ? null : CarbonImmutable::parse($value)->format('Y-m-d'));
     }
 
     public function displayName(): string
@@ -41,11 +39,11 @@ class Student extends BillingModel
     protected function casts(): array
     {
         $casts = ['balance' => 'decimal:2', 'payment_amount_due' => 'decimal:2',
-            'birth_date' => 'immutable_date', 'access_change_date' => 'immutable_datetime',
+            'birth_date' => 'immutable_date', 'access_change_date' => 'immutable_date',
             'access_status_code' => 'integer'];
         foreach (['hasenrolled', 'inactive', 'loa', 'pif', 'wd', 'sus', 'in_group', 'graduated',
             'onextension', 'sponsored', 'archived', 'transferred',
-            'self_pay', 'combination_payment', 'self_directed', 'comp_college', 'ec_overview',
+            'self_pay', 'combination_payment', 'self_directed', 'comp_college', 'ec_overview', 'associate', 'auditing',
             'alternative_practicum', 'coaching'] as $field) {
             $casts[$field] = 'boolean';
         }

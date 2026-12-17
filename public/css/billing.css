@@ -10,6 +10,10 @@ body { margin: 0; color: #212529; background: #fff; font: 16px/1.5 Arial, sans-s
 .records-filter label { margin: 0; }
 .records-filter input:not([type=checkbox]), .records-filter select { width: 12rem; padding: .2rem; }
 .records-filter .filter-values { display: flex; gap: .35rem; }
+.records-edit-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.records-edit-actions label { display: inline; margin: 0; font-weight: bold; }
+.records-name-fields { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
+.field-grid .records-name-fields .field-row { display: flex; flex-direction: column; align-items: stretch; }
 header, main { max-width: 1200px; margin: 0 auto; padding: 1rem 2rem; }
 header { border-bottom: 1px solid #ccc; }
 h1 { font-size: 32px; margin: 0 0 1rem; }

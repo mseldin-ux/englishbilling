@@ -7,9 +7,12 @@ use App\Billing\EditLocks;
 use App\Billing\EnrollmentAttribution;
 use App\Billing\Enrollments;
 use App\Billing\Ledger;
+use App\Billing\RecordsFields;
 use App\Billing\RecordVersion;
+use App\Billing\ReportCsv;
 use App\Billing\StudentEdits;
 use App\Billing\StudentFields;
+use App\Billing\StudentHistory;
 use App\Billing\StudentSearch;
 use App\Models\Program;
 use App\Models\Student;
@@ -56,9 +59,27 @@ class StudentController extends Controller
             'programs' => Program::orderBy('id')->get()]);
     }
 
+    public function export(Request $request)
+    {
+        $filters = $request->hasAny(array_diff(array_keys(StudentSearch::rules()), ['page']))
+            ? $request->validate(StudentSearch::rules())
+            : $request->session()->get('billing_search', []);
+        $fields = array_merge(...[...array_values(StudentFields::GROUPS), StudentFields::ACCESS_FIELDS]);
+        $query = StudentSearch::query($filters)->orderBy('id');
+
+        return ReportCsv::download('billing-students.tsv', function (callable $write) use ($query, $fields) {
+            $write(['User ID', 'Status', 'Balance', ...array_column($fields, 0)]);
+            foreach ($query->cursor() as $student) {
+                $write([$student->id, $student->status(), $student->balance, ...array_values(RecordsFields::values($student, $fields))]);
+            }
+        }, "\t");
+    }
+
     public function store(Request $request)
     {
-        $data = $request->validate(StudentFields::rules());
+        $data = StudentFields::copySponsorToPracticum($request->validate([
+            ...StudentFields::rules(), 'sponsor_same_as_practicum' => ['sometimes', 'boolean'],
+        ]));
         if (! array_key_exists('pronouns', $data)) {
             $data['pronouns'] = 'she/her';
         }
@@ -72,6 +93,7 @@ class StudentController extends Controller
             $student->balance = '0.00';
             $student->save();
             Enrollments::initialize($student);
+            StudentHistory::record($student->fresh());
 
             return $student;
         });
@@ -131,7 +153,7 @@ class StudentController extends Controller
             'programs' => Program::orderBy('id')->get(), 'previous' => $previous, 'next' => $next,
             'listPage' => intdiv($position, 40) + 1, 'transactions' => $transactions,
             'summary' => $summary, 'types' => BillingRules::TYPES, 'allocations' => $allocations,
-            'plannedItems' => $plannedItems, 'editLock' => $editLock]);
+            'plannedItems' => $plannedItems, 'editLock' => $editLock, 'history' => StudentHistory::for($student)]);
     }
 
     public function update(Request $request, Student $student)
@@ -145,6 +167,9 @@ class StudentController extends Controller
             ? response()->json(['message' => 'All changes saved.', 'version' => RecordVersion::of($updated),
                 'enrollmentHtml' => view('students.enrollments', ['student' => $updated->fresh(),
                     'programs' => Program::orderBy('id')->get(),
+                    'editLock' => ['token' => (string) $request->header('X-Student-Lock', $request->input('_edit_lock', ''))]])->render(),
+                'historyHtml' => view('students.history', ['student' => $updated, 'history' => StudentHistory::for($updated),
+                    'accessStatuses' => DB::table('student_access_statuses')->orderBy('id')->get(),
                     'editLock' => ['token' => (string) $request->header('X-Student-Lock', $request->input('_edit_lock', ''))]])->render()])
             : back()->with('status', 'All changes saved.');
     }

@@ -75,6 +75,20 @@ class ProgramCatalogTest extends TestCase
         ]);
     }
 
+    public function test_brief_creation_initializes_staged_program_and_rolls_back_without_start_date(): void
+    {
+        [, $first] = $this->chain();
+        $this->post('/records', ['first_name' => 'Missing start', 'program_id' => $first->id])
+            ->assertSessionHasErrors('start_date');
+        $this->assertDatabaseMissing('students', ['first_name' => 'Missing start']);
+        $this->post('/records', ['first_name' => 'Brief staged', 'program_id' => $first->id,
+            'start_date' => '2026-01-01', 'graddate' => '2027-01-01'])->assertSessionHasNoErrors();
+        $student = Student::where('first_name', 'Brief staged')->firstOrFail();
+        $this->assertSame('staged', $student->currentEnrollment->mode);
+        $this->assertSame($first->id, $student->currentEnrollment->stages->first()->program_id);
+        $this->assertSame('2027-01-01', $student->graddate->format('Y-m-d'));
+    }
+
     public function test_admin_catalog_editor_preserves_nullable_flags_and_rejects_stale_updates(): void
     {
         $this->get('/utilities')->assertOk()->assertSee('Manage programs and stage sequences')

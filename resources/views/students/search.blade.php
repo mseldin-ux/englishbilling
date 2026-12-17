@@ -80,5 +80,6 @@
         </div>
     </fieldset>
     <button type="submit">Find all</button>
+    <button type="submit" formaction="{{ route('students.export') }}">Download matching records (TSV)</button>
     <a href="{{ route('students.index', ['reset' => 1]) }}">Clear form / Browse all</a>
 </form>

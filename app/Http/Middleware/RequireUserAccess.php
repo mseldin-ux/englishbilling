@@ -23,7 +23,15 @@ class RequireUserAccess
         if ($request->routeIs('plans.*') && ! $user->canManagePaymentPlans()) {
             abort(403, 'Your user level does not allow access to payment-plan templates.');
         }
-        if ($request->routeIs('invoice-templates.*') && ! $user->canManageInvoiceTemplates()) {
+        if ($request->routeIs('workspace.status-history.*') && ! $user->canManageStatusHistory()) {
+            abort(403, 'Your user level does not allow modifying status history.');
+        }
+        if ($request->routeIs('invoice-templates.index', 'invoice-templates.edit', 'invoice-templates.update')
+            && ! $user->canEditInvoiceTemplates()) {
+            abort(403, 'Your user level does not allow editing invoice templates.');
+        }
+        if ($request->routeIs('invoice-templates.create', 'invoice-templates.store', 'invoice-templates.destroy')
+            && ! $user->canManageInvoiceTemplates()) {
             abort(403, 'Your user level does not allow management of invoice templates.');
         }
 

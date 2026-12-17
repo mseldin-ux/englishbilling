@@ -187,15 +187,32 @@ The collapsible **Additional student records information (Access)** section has:
 - `maiden_name`, `birth_date`, `address_line_2`
 - `access_status_code`, `access_change_date`
 - `self_pay`, `combination_payment`, `comp_college` (College degree), `ec_overview`
-- `associate`
+- `associate`, `auditing`
 
 Birthday uses the existing `birth_date` calendar date field; Access change date
-stores date/time and is not automatically changed on save. College degree reuses
+stores a date only and is not automatically changed on save. The migration discards
+previously stored time information. College degree reuses
 `comp_college` and indicates a bachelor's degree. EC Overview indicates the learner
 has taken that course. Self Directed is in Practicum Internship Info and means
-the learner does not have a supervising teacher. Associate retains its source label.
+the learner does not have a supervising teacher. Associate indicates an associate
+certificate rather than the full certificate; Auditing indicates a learner is
+not taking the program for credit. Null for either is treated as No, including
+Brief Records Yes/No searches.
 These checkbox fields can be null in stored data. Brief Records saves unchecked
 checkboxes as No; the detailed view leaves unchanged fields untouched.
+
+The migration refuses to convert Associate if it finds non-boolean existing
+values. Review those values and back up the database before migrating.
+
+Saved changes to the records status or its date create status history events;
+saved cohort changes create cohort history events dated on the save. Existing
+values are initialized when migrating; undated cohort entries display the learner's
+start date when available, labeled as a fallback.
+Both histories are available from the learner's brief and detailed forms.
+Admins and Senior Staff can correct or delete status history events while holding
+the learner's editing lock; those corrections do not change the current status.
+Changing an existing learner's expected graduation date prompts a warning because
+the change can affect reports. The actual graduation date is editable in both views.
 
 `access_status_code` references `student_access_statuses`:
 
@@ -498,6 +515,13 @@ The table shows 40 rows per page with a compact 12-pixel font and faint grey
 gridlines separating rows and columns, similar to an Access datasheet. **User ID** is
 the existing `students.id`, displayed read-only in the table/form and included
 in copied/downloaded rows. It is not the dropped Access userid.
+The table also shows a read-only account flag. The grouped record form includes
+start date, expected graduation date, and program.
+
+On either creation form, **Sponsor information is the same as the practicum site**
+disables the practicum controls and copies sponsor school, address, contact,
+phone, and email to the corresponding practicum fields when creating the learner.
+Uncheck it to enter a different practicum site.
 
 Search starts with one condition; **+ Add field** adds conditions (up to 20),
 combined with AND. Each condition can be removed. Text fields offer Contains,
@@ -536,6 +560,8 @@ rows (TSV)** is the fallback and can be opened in Excel or pasted into a spreads
 Formula-like text is escaped using the existing export protection. Copying all
 matches loads the result into browser memory; the download streams server output.
 This version supports copying out, not multi-row spreadsheet pasting into the app.
+Billing search dialogs also offer a TSV download using their entered criteria;
+the browse list download uses the current saved search.
 
 ## Graded items
 
@@ -809,8 +835,9 @@ Nav link for Records level and up.
   template remains plain text. **Reset** restores the original plain text.
 - Changes apply to future drafts/sends. Workflow emails keep a copy of their
   sent text; invoice emails record only the send date.
-- Admins and Senior Staff can create, edit and delete named invoice email templates under
-  **Email Templates → Invoice email templates**. At least one must remain.
+- Billing staff can view and edit named invoice email templates under
+  **Email Templates → Invoice email templates**. Admins and Senior Staff can also
+  create and delete templates; at least one must remain.
   The existing invoice template is preserved as **Default invoice**; it is
   initially selected while present, otherwise the first template by name is
   selected. Staff can choose any template when sending. Templates support the

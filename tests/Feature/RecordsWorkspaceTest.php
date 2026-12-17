@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Billing\RecordsFields;
 use App\Billing\RecordVersion;
+use App\Models\Program;
 use App\Models\Student;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -146,5 +147,25 @@ class RecordsWorkspaceTest extends TestCase
         $this->withHeader('X-Student-Lock', $result['lock']['token'])->patchJson("/records/{$this->student->id}", [
             'version' => $result['version'], 'first_name' => 'Forbidden',
         ])->assertStatus(423);
+    }
+
+    public function test_brief_records_show_flag_and_program_fields_without_allowing_flag_edits(): void
+    {
+        $program = new Program;
+        $program->forceFill(['program' => 'Example program'])->save();
+        $this->student->forceFill(['flag' => 10])->save();
+        $this->get('/records')->assertOk()->assertSee('aria-label="Account flagged"', false)
+            ->assertSee('Start Date')->assertSee('Expected Grad Date')->assertSee('Example program');
+        foreach (['/records/create', '/records/'.$this->student->id.'/edit'] as $url) {
+            $this->get($url)->assertOk()->assertSee('name="start_date"', false)
+                ->assertSee('name="graddate"', false)->assertSee('name="program_id"', false);
+        }
+        $this->post('/records', ['first_name' => 'Program learner', 'program_id' => $program->id,
+            'start_date' => '2026-01-02', 'graddate' => '2027-01-02'])->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('students', ['first_name' => 'Program learner', 'program_id' => $program->id]);
+        $result = $this->claim();
+        $this->withHeader('X-Student-Lock', $result['lock']['token'])
+            ->patchJson('/records/'.$this->student->id, ['version' => $result['version'], 'flag' => 0])->assertUnprocessable();
+        $this->assertEquals(10, $this->student->fresh()->flag);
     }
 }
