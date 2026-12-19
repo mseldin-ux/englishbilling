@@ -124,7 +124,7 @@ class BillingDocumentTest extends TestCase
         $this->assertStringContainsString('%%EOF', $new->invoice_file);
         $pdf = $this->get($this->invoiceUrl('current-pdf'))->assertOk()
             ->assertHeader('Content-Type', 'application/pdf')
-            ->assertHeader('Content-Disposition', 'attachment; filename="'.$this->invoice->id.'-'.$this->student->id.'.pdf"');
+            ->assertHeader('Content-Disposition', 'attachment; filename="Invoice-'.$this->student->id.'-'.now()->format('m-d-Y').'.pdf"');
         $this->assertStringStartsWith('%PDF-', $pdf->getContent());
         $this->assertStringContainsString('/Subtype /Image', $pdf->getContent());
         $this->assertSame('%PDF-old-original', $this->invoice->fresh()->invoice_file);
@@ -175,7 +175,7 @@ class BillingDocumentTest extends TestCase
             $this->assertCount(1, $mail->to);
             $this->assertSame($message, $mail->textBody);
             $this->assertStringContainsString('&lt;Learner&gt;', $mail->htmlBody);
-            $mail->assertHasAttachedData("%PDF-new\0\xff", $invoice->id.'-'.$this->student->id.'-SS.pdf', ['mime' => 'application/pdf']);
+            $mail->assertHasAttachedData("%PDF-new\0\xff", $invoice->storedPdfName(), ['mime' => 'application/pdf']);
 
             return true;
         });
@@ -195,12 +195,18 @@ class BillingDocumentTest extends TestCase
         $name = $invoice->id.'-'.$this->student->id.'-SS';
         $this->get($created->json('html_url'))->assertOk()->assertSee($name);
         $this->get("/students/{$this->student->id}/invoices/{$invoice->id}/current-pdf")
-            ->assertHeader('Content-Disposition', 'attachment; filename="'.$name.'.pdf"');
+            ->assertHeader('Content-Disposition', 'attachment; filename="Invoice-'.$this->student->id.'-'.now()->format('m-d-Y').'.pdf"');
         $this->student->forceFill(['sponsored' => false])->save();
         $this->get("/students/{$this->student->id}/invoices/{$invoice->id}/pdf")
-            ->assertHeader('Content-Disposition', 'inline; filename="'.$name.'.pdf"');
+            ->assertHeader('Content-Disposition', 'inline; filename="'.$invoice->storedPdfName().'"');
         $this->assertSame('%PDF-old-original', $this->invoice->fresh()->invoice_file);
-        $this->get($this->invoiceUrl('pdf'))->assertHeader('Content-Disposition', 'inline; filename="invoice-'.$this->invoice->id.'.pdf"');
+        $this->get($this->invoiceUrl('pdf'))->assertHeader('Content-Disposition', 'inline; filename="'.$this->invoice->storedPdfName().'"');
+    }
+
+    public function test_statement_download_filename_includes_student_id_and_generation_date(): void
+    {
+        $this->get("/students/{$this->student->id}/statement/pdf")->assertOk()
+            ->assertHeader('Content-Disposition', 'attachment; filename="Statement-'.$this->student->id.'-'.now()->format('m-d-Y').'.pdf"');
     }
 
     public function test_missing_sponsor_email_can_be_saved_without_saving_other_learner_changes(): void

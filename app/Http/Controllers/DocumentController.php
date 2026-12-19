@@ -16,12 +16,17 @@ class DocumentController extends Controller
     {
         $data = $this->snapshot($student, $invoice);
 
-        return $this->respond($request, $data, $data['invoice']->identifier($data['student']), $renderer);
+        $name = 'Invoice-'.$data['student']->id.'-'.$data['generatedAt']->format('m-d-Y');
+
+        return $this->respond($request, $data, $name, $renderer);
     }
 
     public function statement(Request $request, Student $student, PdfRenderer $renderer)
     {
-        return $this->respond($request, $this->snapshot($student), 'statement-'.$student->id, $renderer);
+        $data = $this->snapshot($student);
+        $name = 'Statement-'.$student->id.'-'.$data['generatedAt']->format('m-d-Y');
+
+        return $this->respond($request, $data, $name, $renderer);
     }
 
     private function snapshot(Student $student, ?int $invoiceId = null): array

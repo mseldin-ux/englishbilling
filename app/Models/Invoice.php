@@ -21,7 +21,9 @@ class Invoice extends BillingModel
 
     public function storedPdfName(): string
     {
-        return $this->pdf_name ?? 'invoice-'.$this->id.'.pdf';
+        $date = $this->datesent?->format('m-d-Y') ?? now()->format('m-d-Y');
+
+        return 'Invoice-'.$this->student_id.'-'.$date.'.pdf';
     }
 
     protected function casts(): array

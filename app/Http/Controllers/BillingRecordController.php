@@ -103,7 +103,7 @@ class BillingRecordController extends Controller
             }
             if ($kind === 'invoices') {
                 $record->invoice_file = app(PdfRenderer::class)->render(BillingDocument::data($locked, $record));
-                $record->pdf_name = $record->identifier($locked).'.pdf';
+                $record->pdf_name = $record->storedPdfName();
                 $record->save();
             }
             if ($kind === 'transactions') {

@@ -1008,12 +1008,15 @@ local email timestamps and stored-PDF filenames together with the replaced
 billing test data.
 
 Learner details offer **HTML Statement** and **Statement PDF**, and browse-page
-balances link to the HTML statement. Previews include print/download controls.
+balances link to the HTML statement. Downloaded statements use
+`Statement-{student-id}-{mm-dd-yyyy}.pdf`; invoice PDFs use
+`Invoice-{student-id}-{mm-dd-yyyy}.pdf`. Previews include print/download controls.
 All document routes require login and invoice routes enforce learner ownership.
 
 Admins can edit invoice and statement layouts separately under **Utilities →
 Document Templates**. The editor accepts HTML and CSS with the listed
-placeholders, and offers sample HTML and PDF previews. The starter layout
+placeholders, including `{id}` for the learner's record ID, and offers sample
+HTML and PDF previews. The starter layout
 reproduces the original; omitting a placeholder or section omits its contents
 from the document, so check the PDF before saving. Reset restores the original
 layout. Saved changes affect current document views and newly generated invoice

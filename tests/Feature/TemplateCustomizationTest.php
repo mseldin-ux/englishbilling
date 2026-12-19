@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Billing\BillingDocument;
 use App\Billing\DocumentTemplates;
 use App\Billing\InvoiceEmail;
 use App\Mail\TemplatedMail;
@@ -144,5 +145,22 @@ class TemplateCustomizationTest extends TestCase
         $this->assertNull(DocumentTemplate::where('key', 'invoice')->first());
         $this->get("/students/{$student->id}/invoices/{$invoice->id}/html")->assertOk()->assertDontSee('Custom invoice');
         $this->assertSame($statementBody, DocumentTemplates::saved('statement')->body);
+    }
+
+    public function test_document_templates_offer_and_render_the_student_record_id_placeholder(): void
+    {
+        $this->actingAs(User::factory()->create(['is_admin' => true]));
+        $student = new Student;
+        $student->forceFill(['id' => 731, 'first_name' => 'Sample'])->save();
+        foreach (['invoice', 'statement'] as $key) {
+            $this->get('/admin/document-templates/'.$key)->assertOk()
+                ->assertSee('{id}')->assertSee('Learner record ID');
+            $this->put('/admin/document-templates/'.$key, ['body' => '<p>Record {id}</p>'])->assertRedirect();
+            $data = BillingDocument::data($student, $key === 'invoice'
+                ? (new Invoice)->forceFill(['id' => 999, 'student_id' => $student->id, 'amount' => '1.00'])
+                : null);
+            $html = DocumentTemplates::render(DocumentTemplates::saved($key)->body, $data, false);
+            $this->assertSame('<p>Record 731</p>', $html);
+        }
     }
 }
