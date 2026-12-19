@@ -65,7 +65,7 @@ final class DocumentTemplates
 
     public static function unknown(string $body): array
     {
-        preg_match_all('/\{([a-z_]+)\}/', $body, $matches);
+        preg_match_all('/\{([a-z][a-z0-9_]*)\}/', $body, $matches);
 
         return array_values(array_unique(array_diff($matches[1], array_keys(self::PLACEHOLDERS))));
     }
@@ -107,7 +107,7 @@ final class DocumentTemplates
             ? '<p class="urgent multiline">'.e($invoice->urgent_message).'</p>' : '';
         $values['note'] = $data['notes'] ? '<p class="multiline"><b>NOTE:</b> '.e($data['notes']).'</p>' : '';
 
-        return preg_replace_callback('/\{([a-z_]+)\}/', fn ($match) => $values[$match[1]] ?? $match[0], $body);
+        return preg_replace_callback('/\{([a-z][a-z0-9_]*)\}/', fn ($match) => $values[$match[1]] ?? '', $body);
     }
 
     public static function sample(string $key): array

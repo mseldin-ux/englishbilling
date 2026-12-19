@@ -163,4 +163,16 @@ class TemplateCustomizationTest extends TestCase
             $this->assertSame('<p>Record 731</p>', $html);
         }
     }
+
+    public function test_digit_placeholders_with_empty_values_render_as_empty_strings(): void
+    {
+        $student = new Student;
+        $student->forceFill(['id' => 731, 'first_name' => 'Sample', 'address_line_2' => null])->save();
+        $data = BillingDocument::data($student);
+        $body = '<p>Address 2:[{learner_address_line_2}]</p><p>Student ID:[{student_id}]</p>';
+
+        $this->assertSame([], DocumentTemplates::unknown($body));
+        $this->assertSame('<p>Address 2:[]</p><p>Student ID:[]</p>', DocumentTemplates::render($body, $data, false));
+        $this->assertSame(['unknown2'], DocumentTemplates::unknown('{unknown2}'));
+    }
 }
