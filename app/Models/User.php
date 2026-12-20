@@ -21,6 +21,7 @@ class User extends Authenticatable
         'staff' => 'Senior Staff',
         'billing_no_reports' => 'Billing Staff (No Reports)',
         'records' => 'Records',
+        'education' => 'Education',
         'forms' => 'Forms',
     ];
 
@@ -34,6 +35,26 @@ class User extends Authenticatable
     public function canUseRecordsWorkspace(): bool
     {
         return $this->canAccessBilling() || $this->access_level === 'records';
+    }
+
+    public function canManageFacultyDocuments(): bool
+    {
+        return $this->is_admin || in_array($this->access_level, ['records', 'staff'], true);
+    }
+
+    public function canUseEducationWorkspace(): bool
+    {
+        return ! $this->is_admin && $this->access_level === 'education';
+    }
+
+    public function canViewEducationWorkspace(): bool
+    {
+        return $this->is_admin || $this->access_level === 'staff';
+    }
+
+    public function canUseWorkflows(): bool
+    {
+        return $this->canUseRecordsWorkspace() || $this->canUseEducationWorkspace();
     }
 
     public function canViewReports(): bool

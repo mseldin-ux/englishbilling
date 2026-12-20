@@ -30,11 +30,26 @@ final class RecordsFields
             'alternative_practicum', 'coaching', 'practicum_notes'],
     ];
 
+    private const FORM_ONLY_FIELDS = ['preferred_name', 'preferred_lang', 'timezone', 'previous_mont_exp'];
+
+    public static function formFields(): array
+    {
+        return array_replace(self::fields(), array_intersect_key(
+            StudentFields::ACCESS_FIELDS,
+            array_flip(self::FORM_ONLY_FIELDS),
+        ));
+    }
+
     public static function groups(): array
     {
-        $fields = self::fields();
+        $fields = self::formFields();
+        $groups = array_map(fn ($names) => array_intersect_key($fields, array_flip($names)), self::GROUP_NAMES);
+        $groups['Learner and contact information'] = array_replace(
+            $groups['Learner and contact information'],
+            array_intersect_key($fields, array_flip(self::FORM_ONLY_FIELDS)),
+        );
 
-        return array_map(fn ($names) => array_intersect_key($fields, array_flip($names)), self::GROUP_NAMES);
+        return $groups;
     }
 
     public static function values(Student $student, ?array $fields = null): array

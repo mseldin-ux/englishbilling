@@ -114,7 +114,7 @@ class ManualStep extends Step implements AcceptsInput
 
     public function canComplete(User $user): bool
     {
-        return $this->role === 'finance' ? $user->canAccessBilling() : $user->canUseRecordsWorkspace();
+        return $this->role === 'finance' ? $user->canAccessBilling() : $user->canUseWorkflows();
     }
 
     public function checkInput(WorkflowRun $run, array $answers): array

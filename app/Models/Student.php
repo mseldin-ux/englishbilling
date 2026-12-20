@@ -6,6 +6,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Student extends BillingModel
 {
@@ -124,5 +125,20 @@ class Student extends BillingModel
     public function anticipatedPayments(): HasMany
     {
         return $this->hasMany(AnticipatedPayment::class);
+    }
+
+    public function educationFields(): HasOne
+    {
+        return $this->hasOne(StudentEducationField::class);
+    }
+
+    public function practicumAgeCounts(): HasMany
+    {
+        return $this->hasMany(StudentPracticumAgeCount::class);
+    }
+
+    public function practicumVisits(): HasMany
+    {
+        return $this->hasMany(StudentPracticumVisit::class)->orderBy('id');
     }
 }

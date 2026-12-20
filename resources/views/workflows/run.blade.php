@@ -5,6 +5,9 @@
     $fmt = fn ($date) => $date ? \Carbon\CarbonImmutable::parse($date)->setTimezone($tz)->format('Y-m-d H:i') : '';
     $isAdmin = auth()->user()->is_admin;
     $open = in_array($run->status, ['active', 'paused'], true);
+    $faculty = $run->workflow === 'faculty-documents' ? $run->facultyDocumentCase?->faculty : null;
+    $subjectName = $run->student?->displayName() ?? $faculty?->displayName() ?? '(no learner)';
+    $subjectLabel = $faculty ? 'Faculty member' : 'Adult Learner';
     $answer = function ($field, $value) {
         return match ($field['type']) {
             'yesno' => $value === 'yes' ? 'Yes' : ($value === 'no' ? 'No' : '—'),
@@ -14,10 +17,12 @@
     };
 @endphp
 <div class="form-page workflow-run">
-<h2>{{ $run->title }} workflow: {{ $run->student?->displayName() ?? '(no learner)' }}</h2>
+<h2>{{ $run->title }} workflow: {{ $subjectName }}</h2>
 <p class="hint"><a href="{{ route('workflows.show', $run->workflow) }}">All {{ $run->title }} workflows</a> | <a href="{{ route('workflows.tasks') }}">My tasks</a></p>
 <table class="forms-table workflow-summary">
-    <tr><th>Adult Learner</th><td>{{ $run->student?->displayName() }} @if($run->student_id)<span class="hint">User ID {{ $run->student_id }}</span>@endif</td></tr>
+    <tr><th>{{ $subjectLabel }}</th><td>{{ $subjectName }}
+        @if($run->student_id)<span class="hint">User ID {{ $run->student_id }}</span>
+        @elseif($faculty)<span class="hint">Faculty ID {{ $faculty->id }} · {{ $faculty->email }}</span>@endif</td></tr>
     <tr><th>Program</th><td>{{ $run->program?->programdesc ?? '—' }}</td></tr>
     <tr><th>Status</th><td @class(['workflow-failed' => $run->status === 'paused'])><strong>{{ $run->statusLabel() }}</strong>
         @if($run->status === 'completed') on {{ $fmt($run->completed_at) }}@endif

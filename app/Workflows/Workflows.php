@@ -4,6 +4,7 @@ namespace App\Workflows;
 
 use App\Jobs\AdvanceWorkflow;
 use App\Models\CourseCompletionInvitation;
+use App\Models\FacultyDocumentCase;
 use App\Models\User;
 use App\Models\WorkflowEvent;
 use App\Models\WorkflowRun;
@@ -118,6 +119,33 @@ class Workflows
         foreach (WorkflowRun::where('student_id', $studentId)->where('status', 'active')->pluck('id') as $id) {
             self::dispatch($id);
         }
+    }
+
+    public static function signalSubject(string $subjectType, int $subjectId): void
+    {
+        foreach (WorkflowRun::where(['subject_type' => $subjectType, 'subject_id' => $subjectId])
+            ->where('status', 'active')->pluck('id') as $id) {
+            self::dispatch($id);
+        }
+    }
+
+    public static function reopen(WorkflowRun $run, string $note, ?User $user = null): void
+    {
+        DB::transaction(function () use ($run, $note, $user) {
+            $locked = WorkflowRun::whereKey($run->id)->lockForUpdate()->firstOrFail();
+            if ($locked->status !== 'completed') {
+                return;
+            }
+            WorkflowStep::where('workflow_run_id', $locked->id)->update([
+                'status' => 'upcoming', 'attempts' => 0, 'available_at' => null, 'reached_at' => null,
+                'recipients' => null, 'subject' => null, 'body' => null, 'data' => null, 'error' => null,
+                'completed_at' => null, 'completed_by' => null, 'updated_at' => now(),
+            ]);
+            $locked->forceFill(['status' => 'active', 'current_step' => null, 'completed_at' => null,
+                'paused_at' => null, 'paused_by' => null, 'pause_note' => null])->save();
+            self::event($locked, null, 'reopened', $user, $note);
+        });
+        self::dispatch($run->id);
     }
 
     private static function dispatch(int $runId): void
@@ -344,6 +372,7 @@ class Workflows
                 return 'paused';
             });
         }
+
         return DB::transaction(function () use ($fields, $answers, $run, $step, $user, $note) {
             $lockedRun = WorkflowRun::whereKey($run->id)->lockForUpdate()->firstOrFail();
             if ($lockedRun->status !== 'active' || $lockedRun->current_step !== $step->step) {
@@ -494,6 +523,11 @@ class Workflows
         WorkflowStep::where('workflow_run_id', $run->id)->whereNotIn('status', WorkflowStep::FINISHED)
             ->update(['status' => 'cancelled', 'available_at' => null, 'updated_at' => now()]);
         CourseCompletionInvitation::where('workflow_run_id', $run->id)->whereNull('revoked_at')->update(['revoked_at' => now()]);
+        if ($run->workflow === FacultyDocumentCase::WORKFLOW
+            && $run->subject_type === FacultyDocumentCase::SUBJECT_TYPE) {
+            $case = FacultyDocumentCase::with('faculty')->find($run->subject_id);
+            $case?->faculty?->forceFill(['upload_token_revoked_at' => now()])->save();
+        }
         self::event($run, null, 'cancelled', $user, $note);
     }
 

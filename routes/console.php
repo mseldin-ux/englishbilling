@@ -22,3 +22,5 @@ Artisan::command('workflows:run-pending', function () {
 })->purpose('Advance active workflows: timers, automatic retries and interrupted stages');
 
 Schedule::command('workflows:run-pending')->everyMinute()->withoutOverlapping();
+
+Schedule::command('faculty:send-document-reminders')->dailyAt('08:00')->withoutOverlapping();

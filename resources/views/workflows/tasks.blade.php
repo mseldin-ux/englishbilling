@@ -13,11 +13,12 @@
     @if($runs->isNotEmpty())
         <h3>{{ $titles[$group] }} ({{ $runs->count() }})</h3>
         <table class="forms-table">
-            <thead><tr><th>Adult Learner</th><th>Workflow</th><th>Program</th><th>Stage</th><th>Waiting since</th><th>Note</th><th></th></tr></thead>
+            <thead><tr><th>Adult Learner / Faculty</th><th>Workflow</th><th>Program</th><th>Stage</th><th>Waiting since</th><th>Note</th><th></th></tr></thead>
             <tbody>
             @foreach($runs as $run)
+                @php($faculty = $run->workflow === 'faculty-documents' ? $run->facultyDocumentCase?->faculty : null)
                 <tr>
-                    <td>{{ $run->student?->displayName() ?? '(no learner)' }}</td>
+                    <td>{{ $run->student?->displayName() ?? $faculty?->displayName() ?? '(no learner)' }}</td>
                     <td>{{ $run->title }}</td>
                     <td>{{ $run->program?->programdesc }}</td>
                     <td>{{ $run->stageTitle }}</td>

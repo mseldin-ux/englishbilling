@@ -1,11 +1,14 @@
 {{-- Table of workflow runs. Expects $runs (described by Workflows::describe) and optional $showWorkflow. --}}
 <table class="forms-table">
-    <thead><tr><th>Adult Learner</th>@if($showWorkflow ?? false)<th>Workflow</th>@endif<th>Program</th><th>Status</th>
+    <thead><tr><th>Adult Learner / Faculty</th>@if($showWorkflow ?? false)<th>Workflow</th>@endif<th>Program</th><th>Status</th>
         <th>Current stage</th><th>Waiting on</th><th>Started</th><th>Last change</th><th></th></tr></thead>
     <tbody>
     @foreach($runs as $run)
+            @php($faculty = $run->workflow === 'faculty-documents' ? $run->facultyDocumentCase?->faculty : null)
         <tr>
-            <td>{{ $run->student?->displayName() ?? '(no learner)' }} @if($run->student_id)<span class="hint">#{{ $run->student_id }}</span>@endif</td>
+                <td>{{ $run->student?->displayName() ?? $faculty?->displayName() ?? '(no learner)' }}
+                @if($run->student_id)<span class="hint">#{{ $run->student_id }}</span>
+                    @elseif($faculty)<span class="hint">#{{ $faculty->id }}</span>@endif</td>
             @if($showWorkflow ?? false)<td>{{ $run->title }}</td>@endif
             <td>{{ $run->program?->programdesc }}</td>
             <td @class(['workflow-failed' => $run->status === 'paused'])>{{ $run->statusLabel() }}</td>

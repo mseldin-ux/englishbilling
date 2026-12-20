@@ -4,12 +4,7 @@
 <div class="records-workspace">
 <h2>Student Records — {{ number_format($students->total()) }} matching rows</h2>
 <p><a href="{{ route('workspace.create') }}">Create student</a></p>
-<form method="get" id="records-search">
-    <div id="records-filters"></div>
-    <button type="button" id="add-records-filter" aria-label="Add filter">+ Add field</button>
-    <button>Search (all conditions)</button> <a href="{{ route('workspace.index') }}">Clear</a>
-    <noscript>Enable JavaScript to use contextual search controls.</noscript>
-</form>
+@include('records.search', ['action' => route('workspace.index'), 'clearAction' => route('workspace.index')])
 <p>All search conditions must match. Ranges include both endpoints.
     Click Edit Row to acquire a student-wide lock. Save or Cancel releases it.
     Copying uses saved values, not unsaved drafts.</p>

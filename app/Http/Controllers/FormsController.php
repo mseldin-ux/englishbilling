@@ -6,6 +6,7 @@ use App\Billing\PdfRenderer;
 use App\Forms\FinalGrades;
 use App\Forms\FormLocks;
 use App\Forms\GraduationInitiation;
+use App\Forms\ProgramEnrollment;
 use App\Models\CourseCompletionInvitation;
 use App\Models\FormData;
 use App\Models\Program;
@@ -108,8 +109,14 @@ class FormsController extends Controller
         $used = DB::table('formsdata')->select('program_id')->union(DB::table('finalgrades')->select('program_id'))
             ->union(DB::table('course_completion_invitations')->select('program_id'));
 
+        $creates = [GraduationInitiation::TITLE => route('forms.create', GraduationInitiation::TYPE),
+            FinalGrades::TITLE => route('forms.grades.create')];
+        if ($request->user()->canManageFacultyDocuments()) {
+            $creates['Faculty Document Request'] = route('faculty.forms.create');
+        }
+
         return view('forms.index', ['forms' => $forms, 'filters' => $filters,
-            'creates' => [GraduationInitiation::TITLE => route('forms.create', GraduationInitiation::TYPE), FinalGrades::TITLE => route('forms.grades.create')],
+            'creates' => $creates,
             'programs' => DB::table('programs')->whereIn('id', $used)->orderBy('programdesc')->get(['id', 'programdesc'])]);
     }
 
@@ -126,7 +133,7 @@ class FormsController extends Controller
         $learners = $query->orderBy('last_name')->orderBy('first_name')->orderBy('id')->limit(25)->get()
             ->map(fn (Student $student) => ['id' => $student->id, 'name' => $student->displayName() ?: 'Unnamed learner',
                 'cohort' => $student->cohort, 'program_id' => $student->academicProgramId(),
-                'enrollments' => \App\Forms\ProgramEnrollment::options($student)]);
+                'enrollments' => ProgramEnrollment::options($student)]);
 
         return response()->json(['learners' => $learners])->header('Cache-Control', 'private, no-store');
     }
@@ -138,7 +145,7 @@ class FormsController extends Controller
         if ($student) {
             $values['student_id'] = $student->id;
             $values['program_id'] = GraduationInitiation::programs()->contains('id', $student->academicProgramId()) ? $student->academicProgramId() : null;
-            $values['enrollment_id'] = \App\Forms\ProgramEnrollment::current($student, $values['program_id']);
+            $values['enrollment_id'] = ProgramEnrollment::current($student, $values['program_id']);
         }
 
         return $this->form(new FormData(['form_type' => $type, 'status' => 'draft', 'revision' => 1]), $values, null);
@@ -265,7 +272,7 @@ class FormsController extends Controller
 
         return view('forms.graduation', ['form' => $form, 'values' => $values, 'learner' => $learner,
             'programs' => GraduationInitiation::programs($form->program_id), 'editLock' => $lock,
-            'enrollmentOptions' => \App\Forms\ProgramEnrollment::options($learner),
+            'enrollmentOptions' => ProgramEnrollment::options($learner),
             'history' => $this->describe($history), 'others' => $others,
             'workflowRuns' => $form->exists ? Workflows::panel('formsdata', $form->id) : collect()]);
     }

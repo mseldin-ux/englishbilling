@@ -2,6 +2,7 @@
 
 use App\Workflows\CourseCompletionWorkflow;
 use App\Workflows\EmploymentFollowUpWorkflow;
+use App\Workflows\FacultyDocumentsWorkflow;
 
 return [
     /*
@@ -29,6 +30,7 @@ return [
      */
     'workflows' => [
         CourseCompletionWorkflow::class,
+        FacultyDocumentsWorkflow::class,
         EmploymentFollowUpWorkflow::class,
     ],
 ];

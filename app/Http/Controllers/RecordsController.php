@@ -73,7 +73,7 @@ class RecordsController extends Controller
 
     private function data(Request $request, bool $editing): array
     {
-        $allowed = [...array_keys(RecordsFields::fields()), '_token', '_method', '_edit_lock'];
+        $allowed = [...array_keys(RecordsFields::formFields()), '_token', '_method', '_edit_lock'];
         if ($editing) {
             $allowed[] = 'version';
         } else {
@@ -85,7 +85,7 @@ class RecordsController extends Controller
         }
 
         return $request->validate([
-            ...array_intersect_key(StudentFields::rules(), RecordsFields::fields()),
+            ...array_intersect_key(StudentFields::rules(), RecordsFields::formFields()),
             ...($editing ? ['version' => ['required', 'string']] : []),
             ...(! $editing ? ['sponsor_same_as_practicum' => ['sometimes', 'boolean']] : []),
         ]);

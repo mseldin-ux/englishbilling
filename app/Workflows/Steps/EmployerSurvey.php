@@ -90,7 +90,7 @@ TEXT,
 
     public function canComplete(User $user): bool
     {
-        return $user->canUseRecordsWorkspace();
+        return $user->canUseWorkflows();
     }
 
     public function checkInput(WorkflowRun $run, array $answers): array

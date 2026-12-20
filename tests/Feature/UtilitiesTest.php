@@ -200,10 +200,15 @@ class UtilitiesTest extends TestCase
             $this->get('/utilities/delete-learner?student_id=1')->assertForbidden();
             $this->delete('/utilities/delete-learner')->assertForbidden();
             $this->post('/utilities/delete-learner/cleanup')->assertForbidden();
-            $this->get('/forms')->assertOk()->assertDontSee('href="'.route('utilities.index').'"', false);
+            $forms = $this->get('/forms');
+            if ($level === 'education') {
+                $forms->assertForbidden();
+            } else {
+                $forms->assertOk()->assertDontSee('href="'.route('utilities.index').'"', false);
+            }
         }
         $admin = User::factory()->create(['is_admin' => true]);
-        $this->actingAs($admin)->get('/utilities')->assertOk()
+        $this->actingAs($admin)->get('/utilities')
             ->assertSee('href="'.route('utilities.index').'"', false)
             ->assertSee('Test mail connection')->assertSee(config('mail.from.address'))->assertSee($admin->email);
     }

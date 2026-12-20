@@ -48,6 +48,11 @@ class WorkflowRun extends Model
         return $this->belongsTo(User::class, 'paused_by');
     }
 
+    public function facultyDocumentCase(): BelongsTo
+    {
+        return $this->belongsTo(FacultyDocumentCase::class, 'subject_id');
+    }
+
     public function invitations(): HasMany
     {
         return $this->hasMany(CourseCompletionInvitation::class)->orderBy('id');

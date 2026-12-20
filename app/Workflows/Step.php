@@ -12,7 +12,7 @@ abstract class Step
 {
     /** Who the run is waiting on while this stage is open. */
     public const WAITING_ON = ['system' => 'System', 'learner' => 'Adult Learner', 'director' => 'Level Director',
-        'finance' => 'Finance', 'records' => 'Records staff'];
+        'finance' => 'Finance', 'records' => 'Records staff', 'faculty-records' => 'Faculty and Records staff'];
 
     /** Set by Workflows when the stage is resolved, for settings lookups. */
     public string $workflow = '';

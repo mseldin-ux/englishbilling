@@ -133,7 +133,7 @@ of program or stage; one leave may end on the day the next starts.
 
 ## User levels
 
-Admins assign one of five levels in **Users**:
+Admins assign one of six levels in **Users**:
 
 | Level | Access |
 | --- | --- |
@@ -141,10 +141,11 @@ Admins assign one of five levels in **Users**:
 | Senior Staff | Full billing and report access and invoice-template management, without admin functions |
 | Billing Staff (No Reports) | Billing access without report pages/CSV exports or global payment-plan template management |
 | Records | Approved student records fields: view, search, copy, create, and edit; no billing-only fields or deletion. Also Forms and Workflows (staff stages except Finance clearance) |
+| Education | Education Student Records browse and edit view; no student creation, billing, or Forms access. Also Workflows |
 | Forms | Forms only: create, edit, submit, and download forms; learner type-ahead shows name, cohort, and User ID only |
 
 These are labels, not numbered levels. The stored role values remain `staff`,
-`billing_no_reports`, `records`, and `forms`; admin access is a separate flag.
+`billing_no_reports`, `records`, `education`, and `forms`; admin access is a separate flag.
 
 Only Admin and Senior Staff may create, edit, or delete transactions over 30 calendar
 days old, or delete an invoice when doing so would unlink such transactions.
@@ -169,9 +170,12 @@ the existing last-admin protection remains in effect.
 
 Default home views: Admin retains the billing foundation page; Senior Staff and Billing
 Staff (No Reports) redirect to Browse; Records users redirect to Student Records;
-Forms users redirect to Forms. Every level sees a **Forms** navigation link.
+Education users open the Education Workspace; Forms users redirect to Forms.
+All levels except Education see a **Forms** navigation link.
 For billing users, **Brief Records View** appears immediately after **Create an
 AL** in navigation. Records-only users retain the **Student Records** link.
+Education users see only **Home**, **Student Records**, and **Workflows** in their
+top-level navigation.
 Billing Staff (No Reports) cannot open or modify global `/paymentplans` templates,
 including through direct requests. Their student-specific schedules remain
 available with the existing student-lock requirements.
@@ -242,6 +246,112 @@ phone slot/label receives each number. Existing ZIP capacity is sufficient.
 Existing records keep null new fields until explicitly edited/imported.
 Address line 2 appears in current invoice/statement addresses; stored PDFs
 remain unchanged. No Access records are imported by this migration.
+
+## Education workspace
+
+The Education level has a separate `/education` browse and edit workspace and
+cannot create student records or access billing and Forms pages. Its editable
+profile, enrollment, support-team, and practicum fields are limited to the
+education form's whitelist. Student ID displays the primary key from `students.id`.
+Search uses the same multi-field filters and comparison options as Records.
+The student account flag is displayed read-only;
+enrollment status and tuition payment status are not shown.
+
+Education-specific fields are stored in `student_education_fields`, with
+repeating practicum age and child-count rows in `student_practicum_age_counts`.
+The supervising teacher contact field reuses the existing student contact-info
+field. Highest level of education uses the options High school/GED, Some college,
+Associate degree, Bachelor's degree, Master's degree, Doctoral degree, and Other.
+
+Practicum visits are stored separately per student in `student_practicum_visits`.
+New visits require every visit field; existing visits can be edited only after a
+confirmation prompt. The Education form reports completed visits (all fields
+present, with No counting as a completed response) and in-progress visits; at
+least three completed visits are expected.
+
+## Faculty document tracking
+
+The **Faculty Documents** workspace is available to Records users, Senior Staff,
+and admins. Billing Staff and Education users cannot access it. Faculty profiles
+are separate from student records and use email plus first/last name.
+
+Records staff create reusable document types and sets, then assign one or more
+sets to a faculty member with a due date for each assignment. A reusable type
+such as Government ID is shared across sets. Adding a new type to an assigned
+set adds that requirement to active or paused assignments and notifies affected
+faculty when it is a faculty-provided document. Completed and cancelled cycles
+retain their original requirements and history.
+
+The **Forms** page includes a faculty onboarding form that creates a
+faculty record, assigns an active document set, and emails an upload link in
+one submission. The due date defaults to 30 days from today and can be changed
+before submitting. This action is available to Records users, Senior Staff,
+and admins.
+
+Each faculty request cycle is represented by a Faculty Documents workflow run.
+Additional sets assigned while a run is active or paused join that cycle. A new
+cycle starts after the previous run is completed or cancelled. Uploads and
+reviews automatically complete the run once every required current file is
+reviewed. Admins can use the standard skip-with-reason action to complete a run
+when missing documents are formally waived; replacing a file reopens an
+automatically completed run until the replacement is reviewed. Cancelling a run
+revokes the faculty member's shared upload link. The workflow retains the
+faculty-specific assignments, upload versions, reminders, and notification
+logic as its domain data; workflow runs provide lifecycle status, history, and
+standard staff controls.
+
+Records staff can edit active document types and sets, or archive and restore
+either catalog item. Archiving hides a set from new assignments and an archived
+type from new set compositions and assignments. Existing assignments retain
+their original requirements, uploads, review history, and reminders. Catalog
+additions apply only to active or paused cycles; removing a type from a set
+does not remove it from any existing assignment. Completed and cancelled
+assignments are read-only.
+
+Faculty receive a private, login-free upload link that expires after 60 days by
+default. Records can issue or resend a link with a chosen expiry, replace an
+expired link, or revoke it. Links use random tokens, stored as a hash and
+encrypted value. Files are stored on the private local disk, never the public
+storage disk. Uploads accept PDF, JPEG, PNG, DOC, or DOCX files up to 20 MB.
+Faculty can add up to 20 files per document type in one upload, and replace an
+individual file without affecting the others. Each file has its own version
+history and upload timestamp. Records staff can review each current file
+independently; a set is complete only when each required type has at least one
+current file and all current files have been reviewed.
+
+Document types can be marked as provided by Records staff. These requirements
+do not appear in the faculty upload portal and are never included in faculty
+reminder emails. Records can upload multiple internal files; they are marked
+reviewed on upload. A document set's optional **Notify** email receives a
+completion notice when all assigned requirements are complete. If a positive
+**Status frequency** (days) is set, that same address receives a summary of
+incomplete faculty assignments at that interval; leaving it blank disables
+status summaries. **Reminder frequency** sets how often faculty are reminded
+about missing faculty-provided documents and defaults to one day.
+
+Complete sets can be downloaded as ZIP archives containing all current files,
+organized into folders by document type. Faculty search supports name/email,
+set, missing-document and review-status filters, plus sorting by name, email,
+due date, missing status, or review status. The summary count includes faculty
+with at least one missing required document in the current request cycle. A daily 08:00 scheduled command
+sends reminders according to each set's reminder frequency, and sends due
+incomplete-status summaries. Faculty reminders stop for a document once it has
+been uploaded. Expired links are renewed for pending reminders; revoked links
+stop reminders until Records issues a new one.
+
+The schema is created by
+`2026_12_19_110000_create_faculty_document_tracking_tables.php` and extended
+with catalog archive timestamps by
+`2026_12_19_180500_add_archived_at_to_faculty_catalog.php`, and with multi-file
+uploads and notification settings by
+`2026_12_19_181000_expand_faculty_document_workflows.php`, and with case-based
+workflow tracking by `2026_12_19_190000_integrate_faculty_documents_with_workflows.php`.
+The Laravel
+scheduler must be running for daily reminders:
+
+```sh
+php artisan schedule:work
+```
 
 `students.originalcohort` is nullable text (255 characters, matching `cohort`)
 reserved for preserving the pre-merge MySQL cohort. Adding it does not populate
@@ -724,11 +834,16 @@ When the last stage finishes, the run is marked **Completed** with its date.
 
 ### Screens
 
-- **Workflows** (nav, Records level and up):
-  - Lists each workflow with counts by status and a learner search.
+- **Workflows** (nav, Records and Education levels and up):
+  - Lists each workflow with counts by status and a learner search. Faculty
+    document runs are visible only to Records users, Senior Staff, and admins.
   - Links to **My tasks**.
 - **Workflow runs** (`/workflows/course-completion`): filters for learner,
   status, current stage and who it is waiting on, plus counts per stage.
+  Faculty document runs can be searched by faculty name, email, or ID.
+  Uploads and reviews advance the run automatically; admins can skip the
+  collection stage with a reason when requirements are waived. Pause, resume,
+  cancellation, history, and search use the standard workflow controls.
   Each stage in the stage list has an ⓘ button. It opens a guide with:
   - what the stage does;
   - how it is completed (automatic, or who answers which questions);

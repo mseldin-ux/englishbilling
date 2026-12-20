@@ -44,7 +44,14 @@
                     <option value="0" @selected($value !== null && $value !== '' && (int) $value === 0)>No</option>
                 </select>
             @elseif($field[1] === 'textarea')
-                <textarea name="{{ $name }}" id="student-field-{{ $name }}" rows="{{ $name === 'delivery_method' ? 4 : 2 }}">{{ $value }}</textarea>
+                <textarea name="{{ $name }}" id="student-field-{{ $name }}" rows="{{ in_array($name, ['delivery_method', 'previous_mont_exp'], true) ? 4 : 2 }}">{{ $value }}</textarea>
+            @elseif($field[1] === 'timezone')
+                <select name="{{ $name }}" id="student-field-{{ $name }}">
+                    <option value="">Not specified</option>
+                    @foreach(\DateTimeZone::listIdentifiers() as $timezone)
+                        <option value="{{ $timezone }}" @selected($value === $timezone)>{{ $timezone }}</option>
+                    @endforeach
+                </select>
             @elseif($field[1] === 'choice')
                 <select name="{{ $name }}" id="student-field-{{ $name }}">
                     <option value="" @selected($value === null || $value === '')>Not specified</option>

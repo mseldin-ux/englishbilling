@@ -6,8 +6,11 @@ use App\Http\Controllers\CourseCompletionController;
 use App\Http\Controllers\CourseCompletionPortalController;
 use App\Http\Controllers\DocumentController;
 use App\Http\Controllers\DocumentTemplateController;
+use App\Http\Controllers\EducationController;
 use App\Http\Controllers\EmailTemplateController;
 use App\Http\Controllers\EnrollmentController;
+use App\Http\Controllers\FacultyController;
+use App\Http\Controllers\FacultyPortalController;
 use App\Http\Controllers\FinalGradesController;
 use App\Http\Controllers\FormsController;
 use App\Http\Controllers\InvoiceTemplateController;
@@ -23,6 +26,7 @@ use App\Http\Controllers\UserController;
 use App\Http\Controllers\UtilitiesController;
 use App\Http\Controllers\WorkflowController;
 use App\Http\Controllers\WorkflowSettingsController;
+use App\Http\Middleware\SecureFacultyPortal;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
@@ -38,8 +42,17 @@ Route::middleware('throttle:30,1')->group(function () {
     Route::post('/course-completion/{token}', [CourseCompletionPortalController::class, 'store'])->name('portal.completion.store');
 });
 
+Route::middleware([SecureFacultyPortal::class, 'throttle:30,1'])->group(function () {
+    Route::get('/faculty-documents/{token}', [FacultyPortalController::class, 'show'])->name('faculty.portal.show');
+    Route::post('/faculty-documents/{token}/{type}', [FacultyPortalController::class, 'store'])
+        ->whereNumber('type')->name('faculty.portal.upload');
+});
+
 Route::middleware(['auth', 'user-access', 'staff-session'])->group(function () {
     Route::get('/', function (Request $request) {
+        if ($request->user()->canUseEducationWorkspace()) {
+            return view('education.home');
+        }
         if (! $request->user()->canUseRecordsWorkspace()) {
             return redirect()->route('forms.index');
         }
@@ -57,6 +70,15 @@ Route::middleware(['auth', 'user-access', 'staff-session'])->group(function () {
         return view('home', ['counts' => $counts]);
     })->name('home');
     Route::post('/logout', [SessionController::class, 'destroy'])->name('logout');
+    Route::get('/education', [EducationController::class, 'index'])->name('education.index');
+    Route::get('/education/{student}/edit', [EducationController::class, 'edit'])->name('education.edit');
+    Route::patch('/education/{student}', [EducationController::class, 'update'])->middleware('student-lock')->name('education.update');
+    Route::post('/education/{student}/practicum-visits', [EducationController::class, 'storePracticumVisit'])
+        ->middleware('student-lock')->name('education.practicum-visits.store');
+    Route::patch('/education/{student}/practicum-visits/{visit}', [EducationController::class, 'updatePracticumVisit'])
+        ->middleware('student-lock')->name('education.practicum-visits.update');
+    Route::get('/education/{student}/lock', [LockController::class, 'status'])->name('education.lock.status');
+    Route::post('/education/{student}/release', [LockController::class, 'release'])->name('education.lock.release');
     Route::get('/utilities', [UtilitiesController::class, 'index'])->middleware('admin')->name('utilities.index');
     Route::post('/utilities/mail', [UtilitiesController::class, 'testMail'])->middleware(['admin', 'throttle:6,1'])->name('utilities.mail');
     Route::get('/utilities/delete-learner', [UtilitiesController::class, 'findLearner'])->middleware('admin')->name('utilities.learner.find');
@@ -74,6 +96,30 @@ Route::middleware(['auth', 'user-access', 'staff-session'])->group(function () {
     Route::post('/records', [RecordsController::class, 'store'])->name('workspace.store');
     Route::get('/records/{student}/edit', [RecordsController::class, 'edit'])->name('workspace.edit');
     Route::post('/records/{student}/claim', [RecordsController::class, 'claim'])->name('workspace.claim');
+    Route::get('/records/faculty', [FacultyController::class, 'index'])->name('faculty.index');
+    Route::post('/records/faculty', [FacultyController::class, 'store'])->name('faculty.store');
+    Route::get('/forms/faculty-documents/create', [FacultyController::class, 'createFromForms'])->name('faculty.forms.create');
+    Route::post('/forms/faculty-documents', [FacultyController::class, 'storeFromForms'])->name('faculty.forms.store');
+    Route::get('/records/faculty/sets', [FacultyController::class, 'sets'])->name('faculty.sets');
+    Route::post('/records/faculty/sets', [FacultyController::class, 'storeSet'])->name('faculty.sets.store');
+    Route::put('/records/faculty/sets/{set}', [FacultyController::class, 'updateSet'])->name('faculty.sets.update');
+    Route::delete('/records/faculty/sets/{set}', [FacultyController::class, 'archiveSet'])->name('faculty.sets.archive');
+    Route::post('/records/faculty/sets/{set}/restore', [FacultyController::class, 'restoreSet'])->name('faculty.sets.restore');
+    Route::post('/records/faculty/document-types', [FacultyController::class, 'storeDocumentType'])->name('faculty.document-types.store');
+    Route::put('/records/faculty/document-types/{type}', [FacultyController::class, 'updateDocumentType'])->name('faculty.document-types.update');
+    Route::delete('/records/faculty/document-types/{type}', [FacultyController::class, 'archiveDocumentType'])->name('faculty.document-types.archive');
+    Route::post('/records/faculty/document-types/{type}/restore', [FacultyController::class, 'restoreDocumentType'])->name('faculty.document-types.restore');
+    Route::get('/records/faculty/{faculty}', [FacultyController::class, 'show'])->name('faculty.show');
+    Route::patch('/records/faculty/{faculty}', [FacultyController::class, 'update'])->name('faculty.update');
+    Route::post('/records/faculty/{faculty}/assignments', [FacultyController::class, 'assignSet'])->name('faculty.assignments.store');
+    Route::patch('/records/faculty/{faculty}/assignments/{assignment}', [FacultyController::class, 'updateAssignment'])->name('faculty.assignments.update');
+    Route::delete('/records/faculty/{faculty}/assignments/{assignment}', [FacultyController::class, 'removeSet'])->name('faculty.assignments.destroy');
+    Route::post('/records/faculty/{faculty}/upload-link', [FacultyController::class, 'issueLink'])->name('faculty.upload-link.issue');
+    Route::delete('/records/faculty/{faculty}/upload-link', [FacultyController::class, 'revokeLink'])->name('faculty.upload-link.revoke');
+    Route::post('/records/faculty/{faculty}/document-types/{type}/uploads', [FacultyController::class, 'storeStaffUploads'])->name('faculty.staff-uploads.store');
+    Route::post('/records/faculty/{faculty}/uploads/{upload}/review', [FacultyController::class, 'reviewUpload'])->name('faculty.uploads.review');
+    Route::get('/records/faculty/{faculty}/uploads/{upload}', [FacultyController::class, 'downloadUpload'])->name('faculty.uploads.download');
+    Route::get('/records/faculty/{faculty}/assignments/{assignment}/download', [FacultyController::class, 'downloadSet'])->name('faculty.assignments.download');
     Route::patch('/records/{student}/status-history/{event}', [StudentHistoryController::class, 'update'])->whereNumber('event')->middleware('student-lock')->name('workspace.status-history.update');
     Route::delete('/records/{student}/status-history/{event}', [StudentHistoryController::class, 'destroy'])->whereNumber('event')->middleware('student-lock')->name('workspace.status-history.destroy');
     Route::patch('/records/{student}', [RecordsController::class, 'update'])->middleware('student-lock')->name('workspace.update');

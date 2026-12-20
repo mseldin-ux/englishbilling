@@ -163,6 +163,7 @@ class UserLevelsTest extends TestCase
             if (! in_array('user-access', $route->gatherMiddleware(), true)
                 || str_starts_with($route->getName() ?? '', 'workspace.')
                 || str_starts_with($route->getName() ?? '', 'forms.')
+                || str_starts_with($route->getName() ?? '', 'faculty.')
                 || str_starts_with($route->getName() ?? '', 'templates.')
                 || (str_starts_with($route->getName() ?? '', 'workflows.') && ! in_array('admin', $route->gatherMiddleware(), true))
                 || in_array($route->getName(), ['home', 'logout', 'session.status', 'session.activity'], true)) {
@@ -183,8 +184,8 @@ class UserLevelsTest extends TestCase
         $admin = User::factory()->create(['is_admin' => true]);
         $this->actingAs($admin);
         $this->get('/users/create')->assertOk()->assertSee('Senior Staff')->assertSee('Billing Staff (No Reports)')
-            ->assertSee('Records')->assertSee('Forms');
-        foreach (['records', 'billing_no_reports'] as $level) {
+            ->assertSee('Records')->assertSee('Education')->assertSee('Forms');
+        foreach (['records', 'billing_no_reports', 'education'] as $level) {
             $this->post('/users', [
                 'username' => $level, 'name' => 'Synthetic', 'level' => $level,
                 'password' => 'synthetic-password', 'password_confirmation' => 'synthetic-password',
@@ -217,14 +218,27 @@ class UserLevelsTest extends TestCase
 
     public function test_default_views_and_navigation_follow_each_user_level(): void
     {
-        foreach (['staff', 'billing_no_reports', 'records'] as $level) {
+        foreach (['staff', 'billing_no_reports', 'records', 'education'] as $level) {
             $this->actingAs(User::factory()->create(['access_level' => $level]));
-            $this->get('/')->assertRedirect($level === 'records' ? '/records' : '/browse');
-            $response = $this->get($level === 'records' ? '/records' : '/browse')->assertOk();
+            if ($level === 'education') {
+                $this->get('/')->assertOk()->assertSee('Education Workspace');
+                $response = $this->get('/education')->assertOk()
+                    ->assertSee('Student Records')->assertSee('Workflows')
+                    ->assertDontSee('Forms')->assertDontSee('Email Templates')->assertDontSee('Create an AL');
+            } else {
+                $this->get('/')->assertRedirect($level === 'records' ? '/records' : '/browse');
+                $response = $this->get($level === 'records' ? '/records' : '/browse')->assertOk();
+            }
             if ($level === 'records') {
                 $response->assertSee('Student Records')->assertDontSee('Brief Records View');
-            } else {
+            } elseif ($level !== 'education') {
                 $response->assertSee('Brief Records View');
+                if ($level === 'staff') {
+                    $response->assertSee('href="'.route('education.index').'"', false);
+                    $this->get('/education')->assertOk();
+                } else {
+                    $response->assertDontSee('href="'.route('education.index').'"', false);
+                }
                 $html = $response->getContent();
                 $this->assertLessThan(strpos($html, '>Brief Records View</a>'), strpos($html, '>Create an AL</a>'));
             }
@@ -238,10 +252,26 @@ class UserLevelsTest extends TestCase
             }
         }
         $this->actingAs(User::factory()->create(['is_admin' => true, 'access_level' => 'billing_no_reports']));
-        $this->get('/')->assertOk()->assertSee('Billing foundation')->assertSee('Brief Records View');
+        $this->get('/')->assertOk()->assertSee('Billing foundation')->assertSee('Brief Records View')
+            ->assertSee('href="'.route('education.index').'"', false);
+        $this->get('/education')->assertOk();
         $this->get('/paymentplans')->assertOk();
         $this->actingAs(User::factory()->create(['access_level' => 'staff']));
         $this->get('/paymentplans')->assertOk();
+    }
+
+    public function test_education_level_is_limited_to_its_workspace_and_workflows(): void
+    {
+        $student = new Student;
+        $student->forceFill(['first_name' => 'Education learner'])->save();
+        $this->actingAs(User::factory()->create(['access_level' => 'education']));
+        $this->get('/education/'.$student->id.'/edit')->assertOk();
+        $this->get('/workflows')->assertOk();
+        foreach (['/browse', '/records', '/create', '/forms', '/invoice-templates', '/users'] as $url) {
+            $this->get($url)->assertForbidden();
+        }
+        $this->post('/education', ['first_name' => 'Not created'])->assertStatus(405);
+        $this->assertDatabaseMissing('students', ['first_name' => 'Not created']);
     }
 
     public function test_changing_level_releases_old_leases_and_denies_an_already_authenticated_records_user(): void

@@ -18,8 +18,15 @@
     @auth
         <nav>
             <a href="{{ route('home') }}">Home</a>
+            @if(auth()->user()->canUseEducationWorkspace())
+                | <a href="{{ route('education.index') }}">Student Records</a>
+                | <a href="{{ route('workflows.index') }}">Workflows</a>
+            @else
             @if(!auth()->user()->canAccessBilling() && auth()->user()->canUseRecordsWorkspace())
                 | <a href="{{ route('workspace.index') }}">Student Records</a>
+            @endif
+            @if(auth()->user()->canManageFacultyDocuments())
+                | <a href="{{ route('faculty.index') }}">Faculty Documents</a>
             @endif
             @if(auth()->user()->canAccessBilling())
             | <a href="{{ route('students.index', ['reset' => 1]) }}">Browse all ALs</a>
@@ -28,6 +35,9 @@
             | <button type="button" data-open="find-transactions-dialog">Find ALs by Transaction</button>
             | <a href="{{ route('students.create') }}">Create an AL</a>
             | <a href="{{ route('workspace.index') }}">Brief Records View</a>
+            @if(auth()->user()->canViewEducationWorkspace())
+                | <a href="{{ route('education.index') }}">Education</a>
+            @endif
             @if(auth()->user()->canManagePaymentPlans())
                 | <a href="{{ route('plans.index') }}">Payment Plans</a>
             @endif
@@ -36,9 +46,12 @@
             @endif
             @endif
             | <a href="{{ route('forms.index') }}">Forms</a>
-            @if(auth()->user()->canUseRecordsWorkspace())
+            @if(auth()->user()->canUseWorkflows())
                 | <a href="{{ route('workflows.index') }}">Workflows</a>
+            @endif
+            @if(auth()->user()->canUseRecordsWorkspace())
                 | <a href="{{ route('templates.index') }}">Email Templates</a>
+            @endif
             @endif
             @if(auth()->user()->is_admin)
                 | <a href="{{ route('users.index') }}">Users</a>

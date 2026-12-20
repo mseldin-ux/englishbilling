@@ -1,0 +1,93 @@
+<?php
+
+namespace App\Faculty;
+
+use App\Models\Faculty;
+use App\Models\FacultySetAssignment;
+use Illuminate\Support\Collection;
+
+class DocumentProgress
+{
+    /** @return array{assignments: Collection, missing_count: int, staff_missing_count: int, faculty_missing_count: int, unreviewed_count: int, has_assignments: bool, all_reviewed: bool, missing_type_ids: array<int>, faculty_missing_type_ids: array<int>} */
+    public static function for(Faculty $faculty, ?int $caseId = null): array
+    {
+        $faculty->loadMissing([
+            'setAssignments.set.documentTypes',
+            'setAssignments.requirements.documentType',
+            'uploads',
+        ]);
+        $currentUploads = $faculty->uploads
+            ->groupBy('document_type_id')
+            ->map(fn ($typeUploads) => $typeUploads
+                ->groupBy(fn ($upload) => $upload->file_group_id ?? 'legacy')
+                ->map(fn ($groupUploads) => $groupUploads->sortBy('id')->last())
+                ->sortBy('id')
+                ->values());
+
+        $uniqueStatuses = [];
+        $facultyAssignments = $caseId === null
+            ? $faculty->setAssignments
+            : $faculty->setAssignments->where('case_id', $caseId)->values();
+        $assignments = $facultyAssignments->map(function (FacultySetAssignment $assignment) use ($currentUploads, &$uniqueStatuses) {
+            $documents = $assignment->requirements->map(function ($requirement) use ($currentUploads, &$uniqueStatuses) {
+                $type = $requirement->documentType;
+                $uploads = $currentUploads->get($type->id, collect());
+                $unreviewedUploads = $uploads->whereNull('reviewed_at');
+                $status = [
+                    'type' => $type,
+                    'uploads' => $uploads,
+                    'upload' => $uploads->last(),
+                    'missing' => $uploads->isEmpty(),
+                    'needs_review' => $unreviewedUploads->isNotEmpty(),
+                    'unreviewed_count' => $unreviewedUploads->count(),
+                ];
+                $uniqueStatuses[$type->id] = $status;
+
+                return $status;
+            });
+
+            return ['assignment' => $assignment, 'documents' => $documents,
+                'missing_count' => $documents->where('missing', true)->count(),
+                'unreviewed_count' => $documents->sum('unreviewed_count'),
+                'complete' => $documents->isNotEmpty()
+                    && $documents->every(fn (array $document) => ! $document['missing'] && ! $document['needs_review'])];
+        });
+
+        $missingStatuses = collect($uniqueStatuses)->filter(fn (array $status) => $status['missing']);
+        $missingTypeIds = $missingStatuses
+            ->keys()->map(fn ($id) => (int) $id)->all();
+        $facultyMissingStatuses = $missingStatuses->filter(fn (array $status) => ! $status['type']->staff_provided);
+        $facultyMissingTypeIds = $facultyMissingStatuses->keys()->map(fn ($id) => (int) $id)->all();
+        $staffMissingCount = $missingStatuses->filter(fn (array $status) => $status['type']->staff_provided)->count();
+        $missingCount = $missingStatuses->count();
+        $unreviewedCount = collect($uniqueStatuses)->sum('unreviewed_count');
+        $hasAssignments = $assignments->isNotEmpty();
+
+        return [
+            'assignments' => $assignments,
+            'missing_count' => $missingCount,
+            'staff_missing_count' => $staffMissingCount,
+            'faculty_missing_count' => $facultyMissingStatuses->count(),
+            'unreviewed_count' => $unreviewedCount,
+            'has_assignments' => $hasAssignments,
+            'all_reviewed' => $hasAssignments && $missingCount === 0 && $unreviewedCount === 0,
+            'missing_type_ids' => $missingTypeIds,
+            'faculty_missing_type_ids' => $facultyMissingTypeIds,
+        ];
+    }
+
+    public static function currentCaseId(Faculty $faculty): ?int
+    {
+        $faculty->loadMissing('documentCases.workflowRun');
+        $case = $faculty->documentCases->sortByDesc('id')->first();
+
+        return in_array($case?->workflowRun?->status, ['active', 'paused', 'completed'], true)
+            ? $case->id
+            : null;
+    }
+
+    public static function forCurrent(Faculty $faculty): array
+    {
+        return self::for($faculty, self::currentCaseId($faculty) ?? 0);
+    }
+}

@@ -30,6 +30,72 @@ class AdditionalLearnerInformationTest extends TestCase
         $this->assertNull($existing->fresh()->pronouns);
     }
 
+    public function test_optional_learner_fields_are_available_on_both_forms_and_validated(): void
+    {
+        $fields = [
+            'preferred_name' => 'Rae',
+            'preferred_lang' => 'English',
+            'timezone' => 'America/New_York',
+            'previous_mont_exp' => 'Attended a Montessori school as a child.',
+        ];
+        $this->actingAs(User::factory()->create());
+        $this->post('/students', ['first_name' => 'Detailed', 'hasenrolled' => false, ...$fields])->assertSessionHasNoErrors();
+        $student = Student::where('first_name', 'Detailed')->firstOrFail();
+        foreach ($fields as $field => $value) {
+            $this->assertSame($value, $student->getAttribute($field));
+        }
+        $this->obtainEditingLock($student);
+        $page = $this->get('/detail/'.$student->id)->assertOk()
+            ->assertSeeInOrder(['Additional student records information (Access)', 'Preferred Name',
+                'Preferred Language', 'Time Zone', 'Previous Montessori Experience'])
+            ->assertSee('<option value="America/New_York" selected>', false);
+        $this->withHeader('X-Student-Lock', $page->viewData('editLock')['token']);
+        $this->patchJson('/students/'.$student->id, ['version' => RecordVersion::of($student->fresh()),
+            'preferred_name' => 'Rae A.', 'timezone' => 'America/Los_Angeles'])->assertOk();
+        $student->refresh();
+        $this->assertSame('Rae A.', $student->preferred_name);
+        $this->assertSame('America/Los_Angeles', $student->timezone);
+        $this->patchJson('/students/'.$student->id, ['version' => RecordVersion::of($student),
+            'timezone' => 'Not/A_Timezone'])->assertUnprocessable()->assertJsonValidationErrors('timezone');
+        $this->assertSame('America/Los_Angeles', $student->fresh()->timezone);
+
+        $this->actingAs(User::factory()->create(['access_level' => 'records']))
+            ->withCookie(config('session.cookie'), str_repeat('c', 40));
+        $this->get('/records/create')->assertOk()->assertSeeInOrder([
+            'Preferred Name', 'Preferred Language', 'Time Zone', 'Previous Montessori Experience',
+        ])->assertSee('value="America/New_York"', false);
+        $this->post('/records', ['first_name' => 'Brief', ...$fields])->assertSessionHasNoErrors();
+        $brief = Student::where('first_name', 'Brief')->firstOrFail();
+        foreach ($fields as $field => $value) {
+            $this->assertSame($value, $brief->getAttribute($field));
+        }
+        $this->get('/records/'.$brief->id.'/edit')->assertOk()
+            ->assertSee('Rae')->assertSee('America/New_York');
+    }
+
+    public function test_educational_leader_fields_have_separate_student_and_repeating_age_tables(): void
+    {
+        $student = new Student;
+        $student->forceFill(['first_name' => 'Educational'])->save();
+        DB::table('student_education_fields')->insert([
+            'student_id' => $student->id,
+            'cgms_coach' => 'Coach',
+            'practicum_packet_received' => true,
+            'practicum_start_date' => '2026-09-01',
+            'practicum_type' => 'Self-Directed',
+        ]);
+        DB::table('student_practicum_age_counts')->insert([
+            'student_id' => $student->id, 'age' => '3-6', 'children_count' => 12, 'sort_order' => 0,
+        ]);
+
+        $student->load('educationFields', 'practicumAgeCounts');
+        $this->assertSame('Coach', $student->educationFields->cgms_coach);
+        $this->assertTrue($student->educationFields->practicum_packet_received);
+        $this->assertSame('2026-09-01', $student->educationFields->practicum_start_date->format('Y-m-d'));
+        $this->assertSame('3-6', $student->practicumAgeCounts->sole()->age);
+        $this->assertSame(12, $student->practicumAgeCounts->sole()->children_count);
+    }
+
     public function test_details_and_brief_fields_edit_existing_and_new_values_with_validation(): void
     {
         $this->actingAs(User::factory()->create());

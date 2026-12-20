@@ -22,7 +22,7 @@
         });
     }
     const table = document.getElementById('records-table');
-    if (!table) return;
+    if (!document.getElementById('records-search-fields')) return;
     const fields = JSON.parse(document.getElementById('records-fields').textContent);
     const statuses = JSON.parse(document.getElementById('records-statuses').textContent);
     const programs = JSON.parse(document.getElementById('records-programs').textContent);
@@ -103,6 +103,7 @@
     }
     (initialFilters.length ? initialFilters : [{}]).forEach(addFilter);
     document.getElementById('add-records-filter').addEventListener('click', () => addFilter());
+    if (!table) return;
     const message = document.getElementById('records-message');
     let editing = null;
     let busy = false;

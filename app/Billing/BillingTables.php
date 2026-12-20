@@ -29,6 +29,7 @@ final class BillingTables
         'practicum_address', 'practicum_hos_name', 'practicum_hos_phone', 'practicum_hos_email',
         'practicum_teacher_name', 'practicum_teacher_contact', 'practicum_notes',
         'ec_overview', 'pronouns', 'ig_name', 'pa_name', 'school_type', 'alternative_practicum', 'coaching', 'sponsorschool', 'auditing',
+        'preferred_name', 'preferred_lang', 'timezone', 'previous_mont_exp',
     ];
 
     public const MONEY = [

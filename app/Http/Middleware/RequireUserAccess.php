@@ -10,12 +10,18 @@ class RequireUserAccess
     public function handle(Request $request, Closure $next)
     {
         $user = $request->user();
-        $allowed = $user->canAccessBilling() || $request->routeIs('home', 'logout', 'session.status', 'session.activity', 'forms.*')
-            || ($user->canUseRecordsWorkspace() && $request->routeIs('workspace.*', 'templates.*', 'workflows.*'));
+        $allowed = $request->routeIs('faculty.*')
+            ? $user->canManageFacultyDocuments()
+            : ($user->canAccessBilling() || $request->routeIs('home', 'logout', 'session.status', 'session.activity')
+                || ($user->canUseEducationWorkspace() && $request->routeIs('education.*', 'workflows.*'))
+                || (! $user->canUseEducationWorkspace() && $request->routeIs('forms.*'))
+                || ($user->canUseRecordsWorkspace() && $request->routeIs('workspace.*', 'templates.*', 'workflows.*')));
         if (! $allowed) {
-            abort(403, $user->canUseRecordsWorkspace()
+            abort(403, $user->canUseEducationWorkspace()
+                ? 'Your user level only allows access to the education workspace and workflows.'
+                : ($user->canUseRecordsWorkspace()
                 ? 'Your user level only allows access to the student records workspace, forms and workflows.'
-                : 'Your user level only allows access to forms.');
+                : 'Your user level only allows access to forms.'));
         }
         if ($request->routeIs('reports.*') && ! $user->canViewReports()) {
             abort(403, 'Your user level does not allow access to reports.');

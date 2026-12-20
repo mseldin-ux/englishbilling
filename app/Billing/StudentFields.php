@@ -96,6 +96,10 @@ final class StudentFields
     ];
 
     public const ACCESS_FIELDS = [
+        'preferred_name' => ['Preferred Name', 'text', 255],
+        'preferred_lang' => ['Preferred Language', 'text', 255],
+        'timezone' => ['Time Zone', 'timezone'],
+        'previous_mont_exp' => ['Previous Montessori Experience', 'textarea'],
         'maiden_name' => ['Maiden Name', 'text', 255],
         'birth_date' => ['Birthday', 'date'],
         'address_line_2' => ['Address Line 2', 'text', 255],
@@ -147,6 +151,7 @@ final class StudentFields
                     'program' => ['sometimes', 'nullable', 'integer', 'exists:programs,id'],
                     'flag' => ['sometimes', 'nullable', 'integer', 'between:0,65535'],
                     'choice' => ['sometimes', 'nullable', 'string', Rule::in($field[2])],
+                    'timezone' => ['sometimes', 'nullable', 'string', Rule::in(\DateTimeZone::listIdentifiers())],
                     default => ['sometimes', 'nullable', 'string', 'max:'.($field[2] ?? 65535)],
                 };
             }
