@@ -40,6 +40,9 @@
                     @if($document['type']->instructions)
                         <p>{{ $document['type']->instructions }}</p>
                     @endif
+                    @if($document['third_party_request'])
+                        @include('faculty.third-party-invitations', ['staff' => false, 'editable' => in_array($assignmentStatus['assignment']->documentCase?->workflowRun?->status, ['active', 'paused'], true)])
+                    @else
                     @if($document['uploads']->isNotEmpty())
                         <p>Current files ({{ $document['uploads']->count() }}):</p>
                         <ul>
@@ -67,6 +70,7 @@
                         </label>
                         <button>Add file(s)</button>
                     </form>
+                    @endif
                 </article>
             @endforeach
         </section>

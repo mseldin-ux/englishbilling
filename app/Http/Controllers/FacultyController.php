@@ -6,12 +6,15 @@ use App\Faculty\DocumentProgress;
 use App\Faculty\FacultyDocumentNotifications;
 use App\Faculty\FacultyDocumentUploadStore;
 use App\Faculty\FacultyDocumentWorkflowSync;
+use App\Faculty\ThirdPartyRequests;
 use App\Models\Faculty;
 use App\Models\FacultyDocumentCase;
 use App\Models\FacultyDocumentSet;
 use App\Models\FacultyDocumentType;
 use App\Models\FacultyDocumentUpload;
 use App\Models\FacultySetAssignment;
+use App\Models\FacultyThirdPartyRequest;
+use App\Models\FacultyThirdPartySubmission;
 use App\Models\User;
 use App\Workflows\FacultyDocumentsWorkflow;
 use App\Workflows\Workflows;
@@ -24,6 +27,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
+use Throwable;
 use ZipArchive;
 
 class FacultyController extends Controller
@@ -176,6 +180,9 @@ class FacultyController extends Controller
             $assignment->requirements()->createMany($set->documentTypes->map(fn (FacultyDocumentType $type) => [
                 'document_type_id' => $type->id,
             ])->all());
+            foreach ($set->documentTypes as $type) {
+                app(ThirdPartyRequests::class)->ensure($case, $type);
+            }
             Workflows::trigger(FacultyDocumentsWorkflow::TRIGGER, $case->id, $request->user());
 
             return $faculty;
@@ -241,6 +248,9 @@ class FacultyController extends Controller
             $assignment->requirements()->createMany($set->documentTypes->map(fn (FacultyDocumentType $type) => [
                 'document_type_id' => $type->id,
             ])->all());
+            foreach ($set->documentTypes as $type) {
+                app(ThirdPartyRequests::class)->ensure($case, $type);
+            }
 
             if ($isNew) {
                 Workflows::trigger(FacultyDocumentsWorkflow::TRIGGER, $case->id, $request->user());
@@ -410,6 +420,7 @@ class FacultyController extends Controller
                 ->get() as $assignment) {
                 foreach ($newTypeIds as $typeId) {
                     $assignment->requirements()->firstOrCreate(['document_type_id' => $typeId]);
+                    app(ThirdPartyRequests::class)->ensure($assignment->documentCase, FacultyDocumentType::findOrFail($typeId));
                 }
                 if ($newTypeIds !== []) {
                     $assignment->forceFill(['completed_notified_at' => null])->save();
@@ -436,28 +447,39 @@ class FacultyController extends Controller
             'name' => ['required', 'string', 'max:128', 'unique:faculty_document_types,name'],
             'instructions' => ['nullable', 'string', 'max:4000'],
             'staff_provided' => ['sometimes', 'boolean'],
+            ...$this->thirdPartyRules(),
             'set_ids' => ['sometimes', 'array'],
             'set_ids.*' => ['required', 'integer', 'distinct',
                 Rule::exists('faculty_document_sets', 'id')->where(fn ($query) => $query->whereNull('archived_at'))],
         ]);
-        [$type, $affectedAssignments] = DB::transaction(function () use ($data) {
-            $type = FacultyDocumentType::create([
-                'name' => $data['name'],
-                'instructions' => $data['instructions'] ?? null,
-                'staff_provided' => (bool) ($data['staff_provided'] ?? false),
-            ]);
-            $type->sets()->sync($data['set_ids'] ?? []);
-            $affected = [];
-            foreach ($type->sets()->with('assignments')->get() as $set) {
-                foreach ($set->assignments as $assignment) {
-                    $assignment->requirements()->firstOrCreate(['document_type_id' => $type->id]);
-                    $assignment->forceFill(['completed_notified_at' => null])->save();
-                    $affected[] = $assignment->id;
+        $settings = $this->thirdPartySettings($request, $data);
+        try {
+            [$type, $affectedAssignments] = DB::transaction(function () use ($data, $settings) {
+                $type = FacultyDocumentType::create([
+                    'name' => $data['name'],
+                    'instructions' => $data['instructions'] ?? null,
+                    'staff_provided' => (bool) ($data['staff_provided'] ?? false),
+                    ...$settings,
+                ]);
+                $type->sets()->sync($data['set_ids'] ?? []);
+                $affected = [];
+                foreach ($type->sets()->with('assignments')->get() as $set) {
+                    foreach ($set->assignments()->whereHas('documentCase.workflowRun', fn ($query) => $query->whereIn('status', ['active', 'paused']))->get() as $assignment) {
+                        $assignment->requirements()->firstOrCreate(['document_type_id' => $type->id]);
+                        app(ThirdPartyRequests::class)->ensure($assignment->documentCase, $type);
+                        $assignment->forceFill(['completed_notified_at' => null])->save();
+                        $affected[] = $assignment->id;
+                    }
                 }
-            }
 
-            return [$type, $affected];
-        });
+                return [$type, $affected];
+            });
+        } catch (Throwable $exception) {
+            if ($request->hasFile('third_party_pdf') && $settings['third_party_pdf_path']) {
+                Storage::disk('local')->delete($settings['third_party_pdf_path']);
+            }
+            throw $exception;
+        }
         $this->notifyAssignments($affectedAssignments, $notifications);
 
         return redirect()->route('faculty.sets')->with('status', "{$type->name} document type created.");
@@ -470,45 +492,81 @@ class FacultyController extends Controller
             'name' => ['required', 'string', 'max:128', Rule::unique('faculty_document_types', 'name')->ignore($type->id)],
             'instructions' => ['nullable', 'string', 'max:4000'],
             'staff_provided' => ['sometimes', 'boolean'],
+            ...$this->thirdPartyRules(),
             'set_ids' => ['sometimes', 'array'],
             'set_ids.*' => ['required', 'integer', 'distinct', 'exists:faculty_document_sets,id'],
         ]);
-        $affectedAssignments = DB::transaction(function () use ($type, $data) {
-            $previousSetIds = $type->sets()->pluck('faculty_document_sets.id')->all();
-            $requestedSetIds = collect($data['set_ids'] ?? [])->map(fn ($id) => (int) $id)->unique()->values()->all();
-            $previousArchivedSetIds = $type->sets()->whereNotNull('archived_at')
-                ->pluck('faculty_document_sets.id')->all();
-            $requestedArchivedSetIds = FacultyDocumentSet::whereIn('id', $requestedSetIds)
-                ->whereNotNull('archived_at')->pluck('id')->all();
-            if (array_diff($requestedArchivedSetIds, $previousArchivedSetIds) !== []) {
-                throw ValidationException::withMessages([
-                    'set_ids' => 'Archived document sets can only retain document types they already contained.',
+        $provider = $data['provider'] ?? ($type->third_party ? 'third_party' : (($data['staff_provided'] ?? $type->staff_provided) ? 'staff' : 'faculty'));
+        if ($type->requirements()->exists()
+            && (($provider === 'third_party') !== $type->third_party
+                || ($provider === 'staff') !== $type->staff_provided)) {
+            throw ValidationException::withMessages(['provider' => 'The provider cannot be changed after this type has been assigned. Create a new document type instead.']);
+        }
+        $settings = $this->thirdPartySettings($request, $data, $type);
+        try {
+            $affectedAssignments = DB::transaction(function () use ($type, $data, $settings) {
+                $previousSetIds = $type->sets()->pluck('faculty_document_sets.id')->all();
+                $requestedSetIds = collect($data['set_ids'] ?? [])->map(fn ($id) => (int) $id)->unique()->values()->all();
+                $previousArchivedSetIds = $type->sets()->whereNotNull('archived_at')
+                    ->pluck('faculty_document_sets.id')->all();
+                $requestedArchivedSetIds = FacultyDocumentSet::whereIn('id', $requestedSetIds)
+                    ->whereNotNull('archived_at')->pluck('id')->all();
+                if (array_diff($requestedArchivedSetIds, $previousArchivedSetIds) !== []) {
+                    throw ValidationException::withMessages([
+                        'set_ids' => 'Archived document sets can only retain document types they already contained.',
+                    ]);
+                }
+                $activeSetIds = FacultyDocumentSet::whereIn('id', $requestedSetIds)
+                    ->whereNull('archived_at')->pluck('id')->all();
+                $setIds = array_values(array_unique([...$activeSetIds, ...$previousArchivedSetIds]));
+                $newSetIds = array_diff($activeSetIds, $previousSetIds);
+                $type->update([
+                    'name' => $data['name'],
+                    'instructions' => $data['instructions'] ?? null,
+                    'staff_provided' => (bool) ($data['staff_provided'] ?? $type->staff_provided),
+                    ...$settings,
                 ]);
-            }
-            $activeSetIds = FacultyDocumentSet::whereIn('id', $requestedSetIds)
-                ->whereNull('archived_at')->pluck('id')->all();
-            $setIds = array_values(array_unique([...$activeSetIds, ...$previousArchivedSetIds]));
-            $newSetIds = array_diff($activeSetIds, $previousSetIds);
-            $type->update([
-                'name' => $data['name'],
-                'instructions' => $data['instructions'] ?? null,
-                'staff_provided' => (bool) ($data['staff_provided'] ?? $type->staff_provided),
-            ]);
-            $type->sets()->sync($setIds);
+                if ($type->third_party) {
+                    $type->refresh();
+                    FacultyThirdPartyRequest::where('document_type_id', $type->id)
+                        ->whereHas('documentCase.workflowRun', fn ($query) => $query->whereIn('status', ['active', 'paused']))
+                        ->update(app(ThirdPartyRequests::class)->settings($type));
+                }
+                $type->sets()->sync($setIds);
 
-            $affected = [];
-            foreach (FacultyDocumentSet::whereIn('id', $newSetIds)->get() as $set) {
-                foreach ($set->assignments()
-                    ->whereHas('documentCase.workflowRun', fn ($query) => $query->whereIn('status', ['active', 'paused']))
-                    ->get() as $assignment) {
-                    $assignment->requirements()->firstOrCreate(['document_type_id' => $type->id]);
-                    $assignment->forceFill(['completed_notified_at' => null])->save();
-                    $affected[] = $assignment->id;
+                $affected = [];
+                foreach (FacultyDocumentSet::whereIn('id', $newSetIds)->get() as $set) {
+                    foreach ($set->assignments()
+                        ->whereHas('documentCase.workflowRun', fn ($query) => $query->whereIn('status', ['active', 'paused']))
+                        ->get() as $assignment) {
+                        $assignment->requirements()->firstOrCreate(['document_type_id' => $type->id]);
+                        app(ThirdPartyRequests::class)->ensure($assignment->documentCase, $type);
+                        $assignment->forceFill(['completed_notified_at' => null])->save();
+                        $affected[] = $assignment->id;
+                    }
+                }
+
+                return $affected;
+            });
+        } catch (Throwable $exception) {
+            if ($request->hasFile('third_party_pdf') && $settings['third_party_pdf_path']) {
+                Storage::disk('local')->delete($settings['third_party_pdf_path']);
+            }
+            throw $exception;
+        }
+        if ($type->third_party) {
+            $affectedAssignments = array_merge($affectedAssignments, FacultySetAssignment::query()
+                ->whereHas('requirements', fn ($query) => $query->where('document_type_id', $type->id))
+                ->whereHas('documentCase.workflowRun', fn ($query) => $query->whereIn('status', ['active', 'paused']))
+                ->pluck('id')->all());
+            foreach (FacultySetAssignment::with('faculty')->whereIn('id', $affectedAssignments)->get() as $assignment) {
+                $status = DocumentProgress::for($assignment->faculty, $assignment->case_id)['assignments']
+                    ->first(fn ($status) => $status['assignment']->id === $assignment->id);
+                if ($status !== null && ! $status['complete']) {
+                    $assignment->update(['completed_notified_at' => null]);
                 }
             }
-
-            return $affected;
-        });
+        }
         $this->notifyAssignments($affectedAssignments, $notifications);
 
         return back()->with('status', "{$type->name} document type updated. Existing assignment requirements and uploads were retained.");
@@ -654,6 +712,13 @@ class FacultyController extends Controller
             }
             $latest = $query->latest('id')->firstOrFail();
             abort_unless($latest->id === $upload->id, 409, 'Only the current upload can be marked reviewed.');
+            $thirdPartySubmission = FacultyThirdPartySubmission::with('invitation')->where('upload_id', $upload->id)->first();
+            if ($thirdPartySubmission !== null) {
+                $invitation = $thirdPartySubmission->invitation;
+                abort_if($invitation->revoked_at !== null || $invitation->reopened
+                    || $invitation->submissions()->latest('id')->value('id') !== $thirdPartySubmission->id,
+                    409, 'Only the current third-party submission can be marked reviewed.');
+            }
             $latest->forceFill(['reviewed_at' => now(), 'reviewed_by' => $request->user()->id])->save();
         });
         $workflowSync->documentChanged($faculty, $upload->document_type_id, $request->user());
@@ -751,9 +816,12 @@ class FacultyController extends Controller
     {
         return 'select 1 from faculty_set_assignments as fsa '
             .'join faculty_assignment_documents as fad on fad.assignment_id = fsa.id '
+            .'left join faculty_third_party_requests as ftr on ftr.case_id = fsa.case_id and ftr.document_type_id = fad.document_type_id '
             .'where fsa.faculty_id = faculties.id and fsa.case_id = '.$this->currentCaseSql().' '
-            .'and not exists (select 1 from faculty_document_uploads as fdu '
-            .'where fdu.faculty_id = faculties.id and fdu.document_type_id = fad.document_type_id)';
+            .'and ((ftr.id is null and not exists (select 1 from faculty_document_uploads as fdu '
+            .'where fdu.faculty_id = faculties.id and fdu.document_type_id = fad.document_type_id)) '
+            .'or (ftr.id is not null and (select count(*) from faculty_third_party_invitations as fti '
+            .'where fti.request_id = ftr.id and fti.revoked_at is null and fti.submitted_at is not null and fti.reopened = 0) < ftr.required_count))';
     }
 
     private function reviewPendingExistsSql(): string
@@ -766,7 +834,12 @@ class FacultyController extends Controller
             .'where newer.faculty_id = fdu.faculty_id and newer.document_type_id = fdu.document_type_id '
             .'and ((newer.file_group_id is null and fdu.file_group_id is null) '
             .'or newer.file_group_id = fdu.file_group_id) and newer.id > fdu.id) '
-            .'where fsa.faculty_id = faculties.id and fsa.case_id = '.$this->currentCaseSql().' and fdu.reviewed_at is null';
+            .'left join faculty_third_party_requests as ftr on ftr.case_id = fsa.case_id and ftr.document_type_id = fad.document_type_id '
+            .'where fsa.faculty_id = faculties.id and fsa.case_id = '.$this->currentCaseSql().' and fdu.reviewed_at is null '
+            .'and (ftr.id is null or exists (select 1 from faculty_third_party_invitations as fti '
+            .'join faculty_third_party_submissions as fts on fts.invitation_id = fti.id '
+            .'where fti.request_id = ftr.id and fti.revoked_at is null and fti.reopened = 0 and fts.upload_id = fdu.id '
+            .'and fts.id = (select max(fts2.id) from faculty_third_party_submissions as fts2 where fts2.invitation_id = fti.id)))';
     }
 
     private function currentCaseSql(): string
@@ -827,5 +900,44 @@ class FacultyController extends Controller
         }
 
         return [$faculty->documentCases()->create(['created_by' => $user?->id]), true];
+    }
+
+    private function thirdPartyRules(): array
+    {
+        return [
+            'provider' => ['sometimes', Rule::in(['faculty', 'staff', 'third_party'])],
+            'third_party_count' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'third_party_reminder_days' => ['nullable', 'integer', 'min:1', 'max:36500'],
+            'third_party_method' => ['nullable', Rule::in(['upload', 'recommendation'])],
+            'third_party_form_url' => ['nullable', 'url:http,https', 'max:2048'],
+            'third_party_pdf' => ['nullable', 'file', 'mimes:pdf', 'max:20480'],
+            'remove_third_party_pdf' => ['sometimes', 'boolean'],
+        ];
+    }
+
+    private function thirdPartySettings(Request $request, array $data, ?FacultyDocumentType $type = null): array
+    {
+        $provider = $data['provider'] ?? ($type?->third_party ? 'third_party' : (($data['staff_provided'] ?? $type?->staff_provided) ? 'staff' : 'faculty'));
+        $url = array_key_exists('third_party_form_url', $data) ? $data['third_party_form_url'] : $type?->third_party_form_url;
+        $pdfPath = ! empty($data['remove_third_party_pdf']) ? null : $type?->third_party_pdf_path;
+        if ($provider === 'third_party' && $url && ($pdfPath || $request->hasFile('third_party_pdf'))) {
+            throw ValidationException::withMessages(['third_party_form_url' => 'Choose a PDF or a form URL, not both.']);
+        }
+        if ($request->hasFile('third_party_pdf')) {
+            $pdfPath = $request->file('third_party_pdf')->store('faculty-third-party-forms', 'local');
+            if ($pdfPath === false) {
+                throw new RuntimeException('The third-party form could not be stored.');
+            }
+        }
+
+        return [
+            'third_party' => $provider === 'third_party',
+            'staff_provided' => $provider === 'staff',
+            'third_party_count' => $data['third_party_count'] ?? $type?->third_party_count ?? 1,
+            'third_party_reminder_days' => $data['third_party_reminder_days'] ?? $type?->third_party_reminder_days ?? 1,
+            'third_party_method' => $data['third_party_method'] ?? $type?->third_party_method ?? 'upload',
+            'third_party_form_url' => $url,
+            'third_party_pdf_path' => $pdfPath,
+        ];
     }
 }

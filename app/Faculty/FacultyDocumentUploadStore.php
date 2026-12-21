@@ -26,11 +26,12 @@ class FacultyDocumentUploadStore
         array $files,
         ?string $replaceGroupId = null,
         ?int $reviewedBy = null,
+        ?int $caseId = null,
     ): array {
         $storedPaths = [];
 
         try {
-            return DB::transaction(function () use ($faculty, $type, $files, $replaceGroupId, $reviewedBy, &$storedPaths) {
+            return DB::transaction(function () use ($faculty, $type, $files, $replaceGroupId, $reviewedBy, $caseId, &$storedPaths) {
                 $uploads = [];
                 foreach ($files as $file) {
                     $mimeType = $file->getMimeType() ?: 'application/octet-stream';
@@ -73,6 +74,7 @@ class FacultyDocumentUploadStore
                 if ($reviewedBy === null) {
                     FacultySetAssignment::query()
                         ->where('faculty_id', $faculty->id)
+                        ->when($caseId !== null, fn ($query) => $query->where('case_id', $caseId))
                         ->whereHas('requirements', fn ($query) => $query->where('document_type_id', $type->id))
                         ->update(['completed_notified_at' => null]);
                 }

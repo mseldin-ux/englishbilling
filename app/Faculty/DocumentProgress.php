@@ -4,6 +4,7 @@ namespace App\Faculty;
 
 use App\Models\Faculty;
 use App\Models\FacultySetAssignment;
+use App\Models\FacultyThirdPartyRequest;
 use Illuminate\Support\Collection;
 
 class DocumentProgress
@@ -28,20 +29,32 @@ class DocumentProgress
         $facultyAssignments = $caseId === null
             ? $faculty->setAssignments
             : $faculty->setAssignments->where('case_id', $caseId)->values();
-        $assignments = $facultyAssignments->map(function (FacultySetAssignment $assignment) use ($currentUploads, &$uniqueStatuses) {
-            $documents = $assignment->requirements->map(function ($requirement) use ($currentUploads, &$uniqueStatuses) {
+        $thirdPartyRequests = FacultyThirdPartyRequest::with('invitations.submissions.upload')
+            ->whereIn('case_id', $facultyAssignments->pluck('case_id')->filter()->unique())
+            ->get()->keyBy(fn ($request) => $request->case_id.':'.$request->document_type_id);
+        $assignments = $facultyAssignments->map(function (FacultySetAssignment $assignment) use ($currentUploads, $thirdPartyRequests, &$uniqueStatuses) {
+            $documents = $assignment->requirements->map(function ($requirement) use ($assignment, $currentUploads, $thirdPartyRequests, &$uniqueStatuses) {
                 $type = $requirement->documentType;
-                $uploads = $currentUploads->get($type->id, collect());
+                $thirdParty = $thirdPartyRequests->get($assignment->case_id.':'.$type->id);
+                $invitations = $thirdParty?->invitations->whereNull('revoked_at') ?? collect();
+                $submissions = $invitations->filter(fn ($invitation) => ! $invitation->reopened)
+                    ->map(fn ($invitation) => $invitation->submissions->sortByDesc('id')->first())
+                    ->filter();
+                $uploads = $thirdParty !== null
+                    ? $submissions->map(fn ($submission) => $submission->upload)->filter()->values()
+                    : $currentUploads->get($type->id, collect());
                 $unreviewedUploads = $uploads->whereNull('reviewed_at');
                 $status = [
                     'type' => $type,
                     'uploads' => $uploads,
                     'upload' => $uploads->last(),
-                    'missing' => $uploads->isEmpty(),
+                    'third_party_request' => $thirdParty,
+                    'third_party_submitted_count' => $submissions->count(),
+                    'missing' => $thirdParty !== null ? $submissions->count() < $thirdParty->required_count : $uploads->isEmpty(),
                     'needs_review' => $unreviewedUploads->isNotEmpty(),
                     'unreviewed_count' => $unreviewedUploads->count(),
                 ];
-                $uniqueStatuses[$type->id] = $status;
+                $uniqueStatuses[$assignment->case_id.':'.$type->id] = $status;
 
                 return $status;
             });
@@ -54,10 +67,9 @@ class DocumentProgress
         });
 
         $missingStatuses = collect($uniqueStatuses)->filter(fn (array $status) => $status['missing']);
-        $missingTypeIds = $missingStatuses
-            ->keys()->map(fn ($id) => (int) $id)->all();
+        $missingTypeIds = $missingStatuses->pluck('type.id')->unique()->values()->all();
         $facultyMissingStatuses = $missingStatuses->filter(fn (array $status) => ! $status['type']->staff_provided);
-        $facultyMissingTypeIds = $facultyMissingStatuses->keys()->map(fn ($id) => (int) $id)->all();
+        $facultyMissingTypeIds = $facultyMissingStatuses->pluck('type.id')->unique()->values()->all();
         $staffMissingCount = $missingStatuses->filter(fn (array $status) => $status['type']->staff_provided)->count();
         $missingCount = $missingStatuses->count();
         $unreviewedCount = collect($uniqueStatuses)->sum('unreviewed_count');

@@ -55,5 +55,29 @@
 </table>
 {{ $forms->links() }}
 @endif
+@if($facultyRecommendations !== null)
+    <h3>Confidential faculty recommendations — {{ number_format($facultyRecommendations->total()) }} matching</h3>
+    @if($facultyRecommendations->isEmpty())
+        <p>No faculty recommendations match.</p>
+    @else
+        <table>
+            <thead><tr><th>Faculty</th><th>Third party</th><th>Submitted</th><th>Review</th><th></th></tr></thead>
+            <tbody>
+            @foreach($facultyRecommendations as $submission)
+                @php($faculty = $submission->invitation->thirdPartyRequest->documentCase->faculty)
+                <tr>
+                    <td>{{ $faculty->displayName() }}</td>
+                    <td>{{ $submission->form_data['name'] }}</td>
+                    <td>{{ $submission->submitted_at->format('Y-m-d H:i') }}</td>
+                    <td>{{ $submission->upload->reviewed_at ? 'Reviewed' : 'Not reviewed' }}</td>
+                    <td><a href="{{ route('faculty.uploads.download', [$faculty, $submission->upload]) }}">PDF</a> |
+                        <a href="{{ route('faculty.show', $faculty) }}">Faculty documents</a></td>
+                </tr>
+            @endforeach
+            </tbody>
+        </table>
+        {{ $facultyRecommendations->links() }}
+    @endif
+@endif
 </div>
 @endsection

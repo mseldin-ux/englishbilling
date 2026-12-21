@@ -92,6 +92,9 @@
                     @if($type->staff_provided)
                         <span>Provided by Records staff.</span>
                     @endif
+                    @if($document['third_party_request'])
+                        @include('faculty.third-party-invitations', ['staff' => true])
+                    @endif
                     @if($document['missing'])
                         <span>Missing</span>
                     @elseif($document['needs_review'])

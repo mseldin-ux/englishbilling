@@ -11,6 +11,8 @@ use App\Http\Controllers\EmailTemplateController;
 use App\Http\Controllers\EnrollmentController;
 use App\Http\Controllers\FacultyController;
 use App\Http\Controllers\FacultyPortalController;
+use App\Http\Controllers\FacultyThirdPartyController;
+use App\Http\Controllers\FacultyThirdPartyPortalController;
 use App\Http\Controllers\FinalGradesController;
 use App\Http\Controllers\FormsController;
 use App\Http\Controllers\InvoiceTemplateController;
@@ -46,6 +48,10 @@ Route::middleware([SecureFacultyPortal::class, 'throttle:30,1'])->group(function
     Route::get('/faculty-documents/{token}', [FacultyPortalController::class, 'show'])->name('faculty.portal.show');
     Route::post('/faculty-documents/{token}/{type}', [FacultyPortalController::class, 'store'])
         ->whereNumber('type')->name('faculty.portal.upload');
+    Route::post('/faculty-documents/{token}/requests/{thirdPartyRequest}/invitations', [FacultyThirdPartyController::class, 'addFromFaculty'])->name('faculty.third-party.invite');
+    Route::post('/faculty-documents/{token}/invitations/{invitation}/replace', [FacultyThirdPartyController::class, 'replaceFromFaculty'])->name('faculty.third-party.replace');
+    Route::get('/faculty-third-party/{token}', [FacultyThirdPartyPortalController::class, 'show'])->name('faculty.third-party.portal');
+    Route::post('/faculty-third-party/{token}', [FacultyThirdPartyPortalController::class, 'store'])->name('faculty.third-party.submit');
 });
 
 Route::middleware(['auth', 'user-access', 'staff-session'])->group(function () {
@@ -120,6 +126,9 @@ Route::middleware(['auth', 'user-access', 'staff-session'])->group(function () {
     Route::post('/records/faculty/{faculty}/uploads/{upload}/review', [FacultyController::class, 'reviewUpload'])->name('faculty.uploads.review');
     Route::get('/records/faculty/{faculty}/uploads/{upload}', [FacultyController::class, 'downloadUpload'])->name('faculty.uploads.download');
     Route::get('/records/faculty/{faculty}/assignments/{assignment}/download', [FacultyController::class, 'downloadSet'])->name('faculty.assignments.download');
+    Route::post('/records/faculty/{faculty}/third-party/{thirdPartyRequest}/invitations', [FacultyThirdPartyController::class, 'addFromStaff'])->name('faculty.third-party.staff-invite');
+    Route::post('/records/faculty/{faculty}/third-party/invitations/{invitation}/replace', [FacultyThirdPartyController::class, 'replaceFromStaff'])->name('faculty.third-party.staff-replace');
+    Route::post('/records/faculty/{faculty}/third-party/invitations/{invitation}/reopen', [FacultyThirdPartyController::class, 'reopen'])->name('faculty.third-party.reopen');
     Route::patch('/records/{student}/status-history/{event}', [StudentHistoryController::class, 'update'])->whereNumber('event')->middleware('student-lock')->name('workspace.status-history.update');
     Route::delete('/records/{student}/status-history/{event}', [StudentHistoryController::class, 'destroy'])->whereNumber('event')->middleware('student-lock')->name('workspace.status-history.destroy');
     Route::patch('/records/{student}', [RecordsController::class, 'update'])->middleware('student-lock')->name('workspace.update');

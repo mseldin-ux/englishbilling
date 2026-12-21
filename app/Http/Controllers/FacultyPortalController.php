@@ -49,7 +49,7 @@ class FacultyPortalController extends Controller
     ) {
         $faculty = $this->faculty($token);
         abort_if(! $faculty->hasUsableUploadLink(), 410, 'This faculty document link has expired or been revoked.');
-        abort_if($type->staff_provided, 404);
+        abort_if($type->staff_provided || $type->third_party, 404);
         $data = $request->validate([
             'document' => ['nullable', 'required_with:replace_group', 'file', 'max:20480', 'mimes:pdf,jpg,jpeg,png,doc,docx'],
             'documents' => ['nullable', 'required_without:document', 'array', 'min:1', 'max:20'],

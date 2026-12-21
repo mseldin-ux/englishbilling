@@ -25,6 +25,11 @@ class FacultyDocumentCase extends Model
         return $this->hasMany(FacultySetAssignment::class, 'case_id');
     }
 
+    public function thirdPartyRequests(): HasMany
+    {
+        return $this->hasMany(FacultyThirdPartyRequest::class, 'case_id');
+    }
+
     public function workflowRun(): HasOne
     {
         return $this->hasOne(WorkflowRun::class, 'subject_id')

@@ -15,6 +15,7 @@ class FacultyDocumentType extends Model
         return [
             'archived_at' => 'immutable_datetime',
             'staff_provided' => 'boolean',
+            'third_party' => 'boolean',
         ];
     }
 

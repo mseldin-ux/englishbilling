@@ -8,11 +8,17 @@
     <summary>Create document type or set</summary>
     <div>
         <h3>Create document type</h3>
-        <form method="post" action="{{ route('faculty.document-types.store') }}">
+        <form method="post" action="{{ route('faculty.document-types.store') }}" enctype="multipart/form-data">
             @csrf
             <label>Name <input name="name" value="{{ old('name') }}" required maxlength="128"></label>
             <label>Instructions <textarea name="instructions" maxlength="4000">{{ old('instructions') }}</textarea></label>
-            <label><input type="checkbox" name="staff_provided" value="1"> Records staff provides this document (default: faculty)</label>
+            <label>Provider <select name="provider"><option value="faculty">Faculty</option><option value="staff">Records staff</option><option value="third_party">Third party</option></select></label>
+            <small>Records staff provides this document when Records staff is selected (default: faculty).</small>
+            <label>Third-party responses required <input type="number" name="third_party_count" value="1" min="1" max="100"></label>
+            <label>Third-party reminder frequency (days) <input type="number" name="third_party_reminder_days" value="1" min="1" max="36500"></label>
+            <label>Third-party response <select name="third_party_method"><option value="upload">File upload</option><option value="recommendation">Online recommendation form</option></select></label>
+            <label>Optional form URL <input name="third_party_form_url" type="url" maxlength="2048"></label>
+            <label>Optional PDF form (instead of URL) <input name="third_party_pdf" type="file" accept=".pdf"></label>
             <button>Create document type</button>
         </form>
 
@@ -113,18 +119,29 @@
             @php($formId = 'type-form-'.$type->id)
             <tr>
                 <td>
-                    <form id="{{ $formId }}" method="post" action="{{ route('faculty.document-types.update', $type) }}">
+                    <form id="{{ $formId }}" method="post" action="{{ route('faculty.document-types.update', $type) }}" enctype="multipart/form-data">
                         @csrf
                         @method('put')
-                        <input type="hidden" name="staff_provided" value="0">
                     </form>
                     <input form="{{ $formId }}" name="name" value="{{ $type->name }}" required maxlength="128" aria-label="Document type name">
                     <small>{{ $type->requirements_count }} requirements / {{ $type->uploads_count }} uploads</small>
                 </td>
                 <td><textarea form="{{ $formId }}" name="instructions" maxlength="4000" aria-label="Faculty instructions">{{ $type->instructions }}</textarea></td>
                 <td>
-                    <label><input form="{{ $formId }}" type="checkbox" name="staff_provided" value="1" @checked($type->staff_provided)> Records upload</label>
-                    <small>Unchecked: faculty</small>
+                    <label>Provider <select form="{{ $formId }}" name="provider">
+                        <option value="faculty" @selected(! $type->staff_provided && ! $type->third_party)>Faculty</option>
+                        <option value="staff" @selected($type->staff_provided)>Records staff</option>
+                        <option value="third_party" @selected($type->third_party)>Third party</option>
+                    </select></label>
+                    <label>Responses required <input form="{{ $formId }}" type="number" name="third_party_count" value="{{ $type->third_party_count }}" min="1" max="100"></label>
+                    <label>Reminder days <input form="{{ $formId }}" type="number" name="third_party_reminder_days" value="{{ $type->third_party_reminder_days }}" min="1" max="36500"></label>
+                    <label>Response <select form="{{ $formId }}" name="third_party_method">
+                        <option value="upload" @selected($type->third_party_method === 'upload')>File upload</option>
+                        <option value="recommendation" @selected($type->third_party_method === 'recommendation')>Online recommendation form</option>
+                    </select></label>
+                    <label>Form URL <input form="{{ $formId }}" type="url" name="third_party_form_url" value="{{ $type->third_party_form_url }}" maxlength="2048"></label>
+                    <label>PDF form <input form="{{ $formId }}" type="file" name="third_party_pdf" accept=".pdf"></label>
+                    @if($type->third_party_pdf_path)<label><input form="{{ $formId }}" type="checkbox" name="remove_third_party_pdf" value="1"> Remove existing PDF</label>@endif
                 </td>
                 <td>
                     <select form="{{ $formId }}" name="set_ids[]" multiple size="4" aria-label="Sets containing this type">

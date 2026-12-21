@@ -8,6 +8,7 @@ use App\Forms\FormLocks;
 use App\Forms\GraduationInitiation;
 use App\Forms\ProgramEnrollment;
 use App\Models\CourseCompletionInvitation;
+use App\Models\FacultyThirdPartySubmission;
 use App\Models\FormData;
 use App\Models\Program;
 use App\Models\Student;
@@ -115,7 +116,21 @@ class FormsController extends Controller
             $creates['Faculty Document Request'] = route('faculty.forms.create');
         }
 
-        return view('forms.index', ['forms' => $forms, 'filters' => $filters,
+        $facultyRecommendations = null;
+        if ($request->user()->canManageFacultyDocuments()) {
+            $facultyRecommendations = FacultyThirdPartySubmission::query()->whereNotNull('form_data')
+                ->with(['invitation.thirdPartyRequest.documentCase.faculty', 'upload'])
+                ->when($term !== '', fn ($query) => $query->whereHas('invitation', fn ($query) => $query
+                    ->where('name', 'like', '%'.$this->like($term).'%')
+                    ->orWhereHas('thirdPartyRequest.documentCase.faculty', fn ($query) => $query
+                        ->where('first_name', 'like', '%'.$this->like($term).'%')
+                        ->orWhere('last_name', 'like', '%'.$this->like($term).'%'))))
+                ->when(($filters['status'] ?? '') === 'draft' || ! empty($filters['program_id']) || ! empty($filters['type']),
+                    fn ($query) => $query->whereRaw('1 = 0'))
+                ->orderByDesc('id')->paginate(40, ['*'], 'faculty_page')->withQueryString();
+        }
+
+        return view('forms.index', ['forms' => $forms, 'filters' => $filters, 'facultyRecommendations' => $facultyRecommendations,
             'creates' => $creates,
             'programs' => DB::table('programs')->whereIn('id', $used)->orderBy('programdesc')->get(['id', 'programdesc'])]);
     }

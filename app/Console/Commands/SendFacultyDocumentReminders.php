@@ -4,8 +4,10 @@ namespace App\Console\Commands;
 
 use App\Faculty\DocumentProgress;
 use App\Faculty\FacultyDocumentNotifications;
+use App\Faculty\ThirdPartyRequests;
 use App\Models\Faculty;
 use App\Models\FacultyAssignmentDocument;
+use App\Models\FacultyThirdPartyRequest;
 use Illuminate\Console\Command;
 
 class SendFacultyDocumentReminders extends Command
@@ -64,7 +66,32 @@ class SendFacultyDocumentReminders extends Command
             });
 
         $statusUpdates = $notifications->sendIncompleteSetStatusUpdates();
-        $this->info("Sent {$sent} faculty reminder(s) and {$statusUpdates} incomplete-set status update(s).");
+        $thirdPartySent = 0;
+        FacultyThirdPartyRequest::query()->whereHas('documentCase.workflowRun', fn ($query) => $query->where('status', 'active'))
+            ->with(['invitations', 'documentCase.assignments.requirements'])
+            ->chunkById(100, function ($requests) use (&$thirdPartySent) {
+                foreach ($requests as $request) {
+                    if (! $request->documentCase->assignments->contains(fn ($assignment) => $assignment->requirements
+                        ->contains('document_type_id', $request->document_type_id))) {
+                        continue;
+                    }
+                    $active = $request->invitations->whereNull('revoked_at');
+                    if ($active->whereNotNull('submitted_at')->where('reopened', false)->count() >= $request->required_count) {
+                        continue;
+                    }
+                    foreach ($active as $invitation) {
+                        if (($invitation->submitted_at !== null && ! $invitation->reopened)
+                            || ($invitation->last_sent_at !== null
+                                && $invitation->last_sent_at->addDays($request->reminder_days)->isFuture())) {
+                            continue;
+                        }
+                        if (app(ThirdPartyRequests::class)->send($invitation)) {
+                            $thirdPartySent++;
+                        }
+                    }
+                }
+            });
+        $this->info("Sent {$sent} faculty reminder(s), {$thirdPartySent} third-party reminder(s), and {$statusUpdates} incomplete-set status update(s).");
 
         return self::SUCCESS;
     }

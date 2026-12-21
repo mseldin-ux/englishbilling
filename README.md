@@ -317,7 +317,49 @@ Faculty can add up to 20 files per document type in one upload, and replace an
 individual file without affecting the others. Each file has its own version
 history and upload timestamp. Records staff can review each current file
 independently; a set is complete only when each required type has at least one
-current file and all current files have been reviewed.
+current file (or the required number of third-party responses) and all current
+files have been reviewed.
+
+Document types can also select **Third party** as provider. Records specifies
+the number of responses required, reminder interval, and either file upload or
+the built-in faculty recommendation form. This form is a fixed, system-provided
+form, not a separately created or edited form template. It is offered to a
+recommender through their private invitation link when Records selects
+**Online recommendation form** for the document type. For file uploads an
+optional PDF can be attached to invitations, or a form URL can be supplied
+instead. External forms do not report completion automatically: the third party
+must upload the response. A provider cannot be changed after the type is
+assigned; create a new type instead.
+
+The faculty portal lets the faculty member enter third-party names and email
+addresses and, for recommendations, the position sought. Records can also add
+or replace invitees. Each person receives a separate 60-day private link;
+replacing them revokes that link and preserves their previous submissions for
+Records. Invitees can exceed the required count. Reminders use the type's
+interval and stop once enough responses arrive; the earliest due date applies
+when a type is shared between sets. Paused workflows pause reminders, and an
+expired link is renewed in the next reminder. Each submitted response counts
+once, but all received responses must be reviewed before the set is complete.
+Third parties can replace an uploaded file while the cycle remains open.
+Records can reopen a submitted online form for changes while the cycle is
+active or paused; previous versions remain in the history. Settings changes apply
+to active or paused cycles, not completed cycles. A new workflow cycle
+requests fresh third-party responses.
+
+The built-in recommendation form asks the recommender to confirm or edit their
+name, enter their title/organization and professional relationship to the
+candidate, and choose whether they can comment on each of eight evaluation
+areas. Comments and additional comments are optional. A typed signature and
+confirmation are required, and the submission date is recorded automatically.
+The submitted answers are rendered to a PDF and retained with the response
+history. The typed signature and emailed link do not independently verify
+identity. Faculty see invitee status but not response contents. Records, Senior
+Staff, and admins can review and download responses on the faculty page.
+Completed recommendation forms also appear in the separate **Confidential
+faculty recommendations** table on `/forms`, with links to the response PDF and
+faculty document record. This table is searchable by recommender or faculty
+name; it is separate from the learner forms table. Their PDFs are included in
+completed-set ZIPs.
 
 Document types can be marked as provided by Records staff. These requirements
 do not appear in the faculty upload portal and are never included in faculty
@@ -346,6 +388,8 @@ with catalog archive timestamps by
 uploads and notification settings by
 `2026_12_19_181000_expand_faculty_document_workflows.php`, and with case-based
 workflow tracking by `2026_12_19_190000_integrate_faculty_documents_with_workflows.php`.
+Third-party requests and recommendation submissions are added by
+`2026_12_19_200000_add_faculty_third_party_requests.php`.
 The Laravel
 scheduler must be running for daily reminders:
 
@@ -687,11 +731,13 @@ that has recorded grades cannot be deleted.
 
 ## Forms
 
-`/forms` lists the available form types and one searchable table of every saved
-form of every type (learner name, User ID, form number, or typed signature;
-filters for form, status, and program). Graduation Initiation forms and Final
-Grades sheets are numbered separately, so the Form column identifies which a
-number belongs to. Each Graduation Initiation form is one `formsdata` row: the form type,
+`/forms` lists the available form types and a searchable table of learner forms
+(learner name, User ID, form number, or typed signature; filters for form,
+status, and program). Authorized faculty-document staff also see a separate,
+confidential **Faculty recommendations** table on this page; it is not part of
+the learner-form table. Graduation Initiation forms and Final Grades sheets are
+numbered separately, so the Form column identifies which a number belongs to.
+Each Graduation Initiation form is one `formsdata` row: the form type,
 learner, program, status, revision, and the full answers as a JSON document.
 The document snapshots the learner's name and cohort and the program description
 as saved. Saving a form does not directly change student records; its workflow
