@@ -8,6 +8,9 @@
     <button id="done-editing" type="button" @disabled(!$editLock['owned'])>Done Editing</button>
     <p><a href="{{ route('education.index') }}">Back to Student Records</a></p>
     <h2>{{ $student->displayName() ?: 'Unnamed Learner' }} — Record {{ $student->id }}</h2>
+    @if(auth()->user()->canUseEducationWorkspace())
+        <p>Profile, enrollment, and support team information is read-only. You may edit practicum information and visits.</p>
+    @endif
     <section id="practicum-visits">
         <h3>Practicum Visits</h3>
         <p>Completed visits: <strong>{{ $completedVisitCount }}</strong> (at least 3 expected).
@@ -48,7 +51,7 @@
         <input type="hidden" name="version" value="{{ \App\Billing\RecordVersion::of($student) }}">
         <input type="hidden" name="_edit_lock" value="{{ $editLock['token'] }}">
         @foreach($groups as $heading => $fields)
-            <fieldset>
+            <fieldset @disabled(auth()->user()->canUseEducationWorkspace() && $heading !== \App\Billing\EducationFields::PRACTICUM_GROUP)>
                 <legend>{{ $heading }}</legend>
                 <div class="field-grid">
                     @foreach($fields as $name => $field)
@@ -77,6 +80,7 @@
                             @elseif($field['type'] === 'primary_key')
                                 <span>{{ $student->id }}</span>
                             @elseif($field['type'] === 'repeater')
+                                <input type="hidden" name="age_counts_present" value="1">
                                 <div id="age-counts" data-next-index="{{ count($ageCounts) }}">
                                     <table>
                                         <thead><tr><th>Age</th><th>Number of Children</th><th>Actions</th></tr></thead>

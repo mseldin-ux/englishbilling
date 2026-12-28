@@ -17,6 +17,7 @@
             <label>Third-party responses required <input type="number" name="third_party_count" value="1" min="1" max="100"></label>
             <label>Third-party reminder frequency (days) <input type="number" name="third_party_reminder_days" value="1" min="1" max="36500"></label>
             <label>Third-party response <select name="third_party_method"><option value="upload">File upload</option><option value="recommendation">Online recommendation form</option></select></label>
+            <small>The online recommendation form requires Provider: Third party. After creating the type, add it to a document set; only types in the assigned set appear on the faculty portal.</small>
             <label>Optional form URL <input name="third_party_form_url" type="url" maxlength="2048"></label>
             <label>Optional PDF form (instead of URL) <input name="third_party_pdf" type="file" accept=".pdf"></label>
             <button>Create document type</button>
@@ -37,7 +38,7 @@
             <label>Required document types
                 <select name="document_type_ids[]" multiple size="4" required>
                     @foreach($documentTypes->whereNull('archived_at') as $type)
-                        <option value="{{ $type->id }}">{{ $type->name }}@if($type->staff_provided) (Records provides)@endif</option>
+                        <option value="{{ $type->id }}">{{ $type->name }}@if($type->third_party) (third party: {{ $type->third_party_method === 'recommendation' ? 'online recommendation form' : 'file upload' }})@elseif($type->staff_provided) (Records provides)@endif</option>
                     @endforeach
                 </select>
             </label>
@@ -78,7 +79,7 @@
                         @foreach($documentTypes as $type)
                             @if($type->archived_at === null)
                                 <option value="{{ $type->id }}" @selected($set->documentTypes->contains('id', $type->id))>
-                                    {{ $type->name }}@if($type->staff_provided) (Records provides)@endif
+                                    {{ $type->name }}@if($type->third_party) (third party: {{ $type->third_party_method === 'recommendation' ? 'online recommendation form' : 'file upload' }})@elseif($type->staff_provided) (Records provides)@endif
                                 </option>
                             @elseif($set->documentTypes->contains('id', $type->id))
                                 <option selected disabled>{{ $type->name }} (archived; retained)</option>

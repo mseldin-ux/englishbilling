@@ -64,6 +64,9 @@ class FacultyDocumentsWorkflow implements Workflow
     private function completion(WorkflowRun $run): ?array
     {
         [$case, $progress] = $this->caseProgress($run);
+        if ($case->referral !== null) {
+            return $case->referral->status === 'approved' ? ['referral_id' => $case->referral->id] : null;
+        }
         if ($case->assignments->isEmpty() || $progress['all_reviewed']) {
             return ['assignment_count' => $case->assignments->count()];
         }
@@ -95,6 +98,7 @@ class FacultyDocumentsWorkflow implements Workflow
             'faculty.setAssignments.requirements.documentType',
             'faculty.uploads',
             'assignments.set',
+            'referral',
         ])->findOrFail($run->subject_id);
 
         return [$case, DocumentProgress::for($case->faculty, $case->id)];

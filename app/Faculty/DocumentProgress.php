@@ -3,6 +3,8 @@
 namespace App\Faculty;
 
 use App\Models\Faculty;
+use App\Models\FacultyOnboardingCorrection;
+use App\Models\FacultyReferral;
 use App\Models\FacultySetAssignment;
 use App\Models\FacultyThirdPartyRequest;
 use Illuminate\Support\Collection;
@@ -17,23 +19,33 @@ class DocumentProgress
             'setAssignments.requirements.documentType',
             'uploads',
         ]);
-        $currentUploads = $faculty->uploads
-            ->groupBy('document_type_id')
+        $uploads = $faculty->uploads;
+        if ($caseId !== null && FacultyReferral::where('case_id', $caseId)->exists()) {
+            $uploads = $uploads->where('case_id', $caseId);
+        }
+        $groupCurrent = fn ($items) => $items->groupBy('document_type_id')
             ->map(fn ($typeUploads) => $typeUploads
                 ->groupBy(fn ($upload) => $upload->file_group_id ?? 'legacy')
                 ->map(fn ($groupUploads) => $groupUploads->sortBy('id')->last())
-                ->sortBy('id')
-                ->values());
+                ->sortBy('id')->values());
+        $currentUploads = $groupCurrent($uploads);
 
         $uniqueStatuses = [];
         $facultyAssignments = $caseId === null
             ? $faculty->setAssignments
             : $faculty->setAssignments->where('case_id', $caseId)->values();
-        $thirdPartyRequests = FacultyThirdPartyRequest::with('invitations.submissions.upload')
+        $referralCaseIds = FacultyReferral::whereIn('case_id', $facultyAssignments->pluck('case_id')->filter()->unique())
+            ->pluck('case_id')->all();
+        $caseUploads = collect($referralCaseIds)->mapWithKeys(fn ($id) => [$id => $groupCurrent($uploads->where('case_id', $id))]);
+        $thirdPartyRequests = FacultyThirdPartyRequest::with('invitations.submissions.upload', 'invitations.submissions.attachments.upload')
             ->whereIn('case_id', $facultyAssignments->pluck('case_id')->filter()->unique())
             ->get()->keyBy(fn ($request) => $request->case_id.':'.$request->document_type_id);
-        $assignments = $facultyAssignments->map(function (FacultySetAssignment $assignment) use ($currentUploads, $thirdPartyRequests, &$uniqueStatuses) {
-            $documents = $assignment->requirements->map(function ($requirement) use ($assignment, $currentUploads, $thirdPartyRequests, &$uniqueStatuses) {
+        $pendingCorrections = FacultyOnboardingCorrection::whereNull('completed_at')
+            ->whereHas('referral', fn ($query) => $query->whereIn('case_id', $facultyAssignments->pluck('case_id')->filter()->unique()))
+            ->with('referral')->get()->groupBy(fn ($correction) => $correction->referral->case_id.':'.$correction->document_type_id);
+        $assignments = $facultyAssignments->map(function (FacultySetAssignment $assignment) use ($currentUploads, $caseUploads, $thirdPartyRequests, $pendingCorrections, &$uniqueStatuses) {
+            $assignmentUploads = $caseUploads->get($assignment->case_id, $currentUploads);
+            $documents = $assignment->requirements->map(function ($requirement) use ($assignment, $assignmentUploads, $thirdPartyRequests, $pendingCorrections, &$uniqueStatuses) {
                 $type = $requirement->documentType;
                 $thirdParty = $thirdPartyRequests->get($assignment->case_id.':'.$type->id);
                 $invitations = $thirdParty?->invitations->whereNull('revoked_at') ?? collect();
@@ -41,16 +53,21 @@ class DocumentProgress
                     ->map(fn ($invitation) => $invitation->submissions->sortByDesc('id')->first())
                     ->filter();
                 $uploads = $thirdParty !== null
-                    ? $submissions->map(fn ($submission) => $submission->upload)->filter()->values()
-                    : $currentUploads->get($type->id, collect());
+                    ? $submissions->flatMap(fn ($submission) => collect([$submission->upload])
+                        ->concat($submission->attachments->map(fn ($attachment) => $attachment->upload)))->filter()->values()
+                    : $assignmentUploads->get($type->id, collect());
                 $unreviewedUploads = $uploads->whereNull('reviewed_at');
+                $correctionCount = $pendingCorrections->get($assignment->case_id.':'.$type->id, collect())->count();
                 $status = [
                     'type' => $type,
                     'uploads' => $uploads,
                     'upload' => $uploads->last(),
                     'third_party_request' => $thirdParty,
                     'third_party_submitted_count' => $submissions->count(),
-                    'missing' => $thirdParty !== null ? $submissions->count() < $thirdParty->required_count : $uploads->isEmpty(),
+                    'corrections_pending_count' => $correctionCount,
+                    'missing' => $correctionCount > 0
+                        || (! $requirement->optional && ($thirdParty !== null ? $submissions->count() < $thirdParty->required_count : $uploads->isEmpty())),
+                    'optional' => (bool) $requirement->optional,
                     'needs_review' => $unreviewedUploads->isNotEmpty(),
                     'unreviewed_count' => $unreviewedUploads->count(),
                 ];

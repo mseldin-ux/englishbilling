@@ -7,6 +7,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class FacultyDocumentUpload extends Model
 {
+    public const CREDENTIAL_LEVELS = ['I/T', 'EC', 'EL I', 'EL II', 'EL I-II', 'SEC I', 'SEC II', 'SEC I-II', 'Admin', 'Other'];
+
+    public const CREDENTIAL_AFFILIATIONS = ['AMI', 'AMS', 'CMF', 'IAPM', 'IMC', 'Independent', 'MA', 'MEPI', 'MIA', 'NCMPS', 'PAMS', 'Other'];
+
     protected $guarded = ['id'];
 
     protected function casts(): array

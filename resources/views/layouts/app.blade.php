@@ -18,8 +18,11 @@
     @auth
         <nav>
             <a href="{{ route('home') }}">Home</a>
+            | <a href="{{ route('faculty-directory.index') }}">Faculty Directory</a>
             @if(auth()->user()->canUseEducationWorkspace())
                 | <a href="{{ route('education.index') }}">Student Records</a>
+                | <a href="{{ route('education.index') }}">Find a List of ALs</a>
+                | <a href="{{ route('faculty-referrals.index') }}">Faculty Referrals</a>
                 | <a href="{{ route('workflows.index') }}">Workflows</a>
             @else
             @if(!auth()->user()->canAccessBilling() && auth()->user()->canUseRecordsWorkspace())

@@ -18,6 +18,14 @@
     <p><a href="{{ route('document-templates.index') }}">Edit invoice and statement layouts</a></p>
     <h3>Test mail connection</h3>
     <p>Configured mailer: <strong>{{ $mailer }}</strong> (transport: {{ $transport }}).</p>
+    <p>Configuration cache: {{ $configCached ? 'enabled' : 'not enabled' }}. Changes to .env require refreshing the cache when enabled.</p>
+    @if($smtp)
+        @if($smtp['url_configured'])
+            <p>A mail URL is configured; it can override the individual SMTP settings. Its contents are hidden to protect credentials.</p>
+        @else
+            <p>SMTP host: {{ $smtp['host'] }}; port: {{ $smtp['port'] }}; scheme: {{ $smtp['scheme'] ?: 'automatic' }}.</p>
+        @endif
+    @endif
     <p>This sends a plain-text message immediately using the application's current mail configuration.
         It does not change the default sender or any workflow settings. The sender must be authorized by your email provider.</p>
     @if(in_array($transport, ['log', 'array'], true))

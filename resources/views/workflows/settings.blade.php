@@ -68,5 +68,20 @@
     @endforeach
     <button>Save settings</button>
 </form>
+<form method="post" action="{{ route('workflows.settings.faculty-onboarding.update') }}" enctype="multipart/form-data">
+    @csrf @method('PUT')
+    <fieldset><legend>Faculty onboarding</legend>
+        <p class="hint">These settings apply to faculty onboarding. Unsent workflow notifications are retried automatically.</p>
+        <label>Records notification email addresses <input name="records_email" size="80" value="{{ old('records_email', $facultyOnboarding['records_email']) }}"></label>
+        <label>Finance notification email addresses <input name="finance_email" size="80" value="{{ old('finance_email', $facultyOnboarding['finance_email']) }}"></label>
+        <label>Recommender reminder frequency (days) <input name="reminder_days" type="number" min="1" max="365" required value="{{ old('reminder_days', $facultyOnboarding['reminder_days']) }}"></label>
+        <label>Invitation subject <input name="invitation_subject" maxlength="200" size="80" value="{{ old('invitation_subject', $facultyOnboarding['invitation_subject']) }}"></label>
+        <label>Invitation message <textarea name="invitation_message" maxlength="5000" rows="5">{{ old('invitation_message', $facultyOnboarding['invitation_message']) }}</textarea></label>
+        <p>The secure link, due dates, and outstanding requirements are added automatically.</p>
+        <label>Replace blank W-9 (PDF) <input name="w9" type="file" accept=".pdf"></label>
+        @if($facultyOnboarding['w9_path'])<p><a href="{{ route('workflows.settings.faculty-onboarding.w9') }}">Download configured blank W-9</a></p>@else<p>No blank W-9 is configured.</p>@endif
+        <button>Save faculty onboarding settings</button>
+    </fieldset>
+</form>
 </div>
 @endsection

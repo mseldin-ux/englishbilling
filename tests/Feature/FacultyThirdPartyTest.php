@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Faculty\DocumentProgress;
+use App\Faculty\FacultyDocumentNotifications;
 use App\Http\Controllers\FacultyThirdPartyPortalController;
 use App\Models\Faculty;
 use App\Models\FacultyDocumentSet;
@@ -29,6 +30,121 @@ class FacultyThirdPartyTest extends TestCase
         Storage::fake('local');
         config(['mail.default' => 'array']);
         $this->actingAs(User::factory()->create(['access_level' => 'records']));
+    }
+
+    public function test_recommender_can_save_private_draft_until_final_submission(): void
+    {
+        [$faculty, $type, $request] = $this->start('recommendation', 1);
+        $type->update(['instructions' => 'Please provide your professional perspective.']);
+        $facultyToken = $faculty->fresh()->uploadToken();
+        auth()->logout();
+        $this->post(route('faculty.third-party.invite', [$facultyToken, $request]), [
+            'name' => 'Responder', 'email' => 'response@example.test', 'position' => 'Instructor',
+        ])->assertSessionHasNoErrors();
+        $invitation = FacultyThirdPartyInvitation::firstOrFail();
+        $token = $invitation->token();
+        $this->post(route('faculty.third-party.draft', $token), [
+            'relationship' => 'Private draft text',
+            'areas' => ['philosophy' => ['choice' => 'can_comment', 'comment' => 'Draft comment']],
+        ])->assertSessionHasNoErrors()->assertSessionHas('draft_saved');
+        $this->get(route('faculty.third-party.portal', $token))->assertOk()
+            ->assertSee('Private draft text')->assertSee('Draft comment')
+            ->assertSee('Please provide your professional perspective.')
+            ->assertSeeInOrder(['Your information', 'Areas of experience', 'Supporting documents', 'Sign and submit'])
+            ->assertSee('value="can_comment" checked', false)->assertSee('Save draft');
+        $this->get(route('faculty.portal.show', $facultyToken))->assertOk()->assertDontSee('Private draft text')->assertDontSee('Draft comment');
+        $this->assertSame(1, DocumentProgress::forCurrent($faculty->fresh())['missing_count']);
+        $this->assertDatabaseCount('faculty_third_party_submissions', 0);
+
+        $data = ['name' => 'Responder', 'organization' => 'Example', 'relationship' => 'Colleague',
+            'signature' => 'Responder', 'confirm' => '1',
+            'attachments' => [UploadedFile::fake()->create('private-evidence.pdf', 4, 'application/pdf')]];
+        foreach (array_keys(FacultyThirdPartyPortalController::AREAS) as $key) {
+            $data['areas'][$key] = ['choice' => 'no_comment'];
+        }
+        $this->post(route('faculty.third-party.submit', $token), $data)->assertSessionHasNoErrors();
+        $this->get(route('faculty.third-party.portal', $token))->assertSee('Your response has been submitted.')
+            ->assertDontSee('Save draft')->assertDontSee('Submit final response');
+        $this->assertNull($invitation->fresh()->draft_data);
+        $this->assertCount(1, $invitation->submissions()->firstOrFail()->attachments);
+        $this->get(route('faculty.portal.show', $facultyToken))->assertDontSee('private-evidence.pdf');
+        $this->post(route('faculty.third-party.draft', $token), ['relationship' => 'Changed'])->assertStatus(409);
+    }
+
+    public function test_support_letter_draft_and_attachments_are_private_and_reviewed(): void
+    {
+        [$faculty, $type, $request] = $this->start('upload', 1);
+        $request->update(['method' => 'letter', 'position' => 'Instructor']);
+        $facultyToken = $faculty->fresh()->uploadToken();
+        auth()->logout();
+        $this->post(route('faculty.third-party.invite', [$facultyToken, $request]), [
+            'name' => 'Peer', 'email' => 'peer@example.test',
+        ])->assertSessionHasNoErrors();
+        $invitation = FacultyThirdPartyInvitation::firstOrFail();
+        $token = $invitation->token();
+        $this->post(route('faculty.third-party.draft', $token), [
+            'response' => 'Private draft support',
+        ])->assertSessionHasNoErrors();
+        $this->get(route('faculty.third-party.portal', $token))->assertSee('Private draft support')
+            ->assertSeeInOrder(['Your information', 'Letter of support', 'Supporting documents', 'Sign and submit'])
+            ->assertDontSee('Areas of experience');
+        $this->get(route('faculty.portal.show', $facultyToken))->assertDontSee('Private draft support');
+        $this->post(route('faculty.third-party.submit', $token), [
+            'name' => 'Peer', 'response' => 'Private final support', 'signature' => 'Peer', 'confirm' => '1',
+            'attachments' => [UploadedFile::fake()->create('evidence.pdf', 4, 'application/pdf')],
+        ])->assertSessionHasNoErrors();
+        $this->assertSame(2, DocumentProgress::forCurrent($faculty->fresh())['unreviewed_count']);
+        $this->get(route('faculty.portal.show', $facultyToken))->assertDontSee('Private final support')->assertDontSee('evidence.pdf');
+        $this->post(route('faculty.third-party.submit', $token), [
+            'name' => 'Peer', 'response' => 'Another response', 'signature' => 'Peer', 'confirm' => '1',
+        ])->assertStatus(409);
+        $this->actingAs(User::factory()->create(['access_level' => 'records']));
+        $uploads = DocumentProgress::forCurrent($faculty->fresh())['assignments']->first()['documents']->first()['uploads'];
+        $this->post(route('faculty.uploads.review', [$faculty, $uploads->first()]))->assertRedirect();
+        $this->get(route('faculty.index', ['review_status' => 'pending']))
+            ->assertOk()->assertSee('Example');
+        $this->get(route('faculty.show', $faculty))->assertOk()->assertSee('evidence.pdf');
+        $this->post(route('faculty.third-party.reopen', [$faculty, $invitation]))->assertRedirect();
+        $this->post(route('faculty.uploads.review', [$faculty, $uploads->last()]))->assertStatus(409);
+        auth()->logout();
+        $this->post(route('faculty.third-party.submit', $token), [
+            'name' => 'Peer', 'response' => 'Revised support', 'signature' => 'Peer', 'confirm' => '1',
+            'attachments' => [UploadedFile::fake()->create('revised.pdf', 4, 'application/pdf')],
+        ])->assertSessionHasNoErrors();
+        $current = DocumentProgress::forCurrent($faculty->fresh())['assignments']->first()['documents']->first()['uploads'];
+        $this->assertCount(2, $current);
+        $this->assertSame('revised.pdf', $current->last()->original_name);
+        $this->actingAs(User::factory()->create(['access_level' => 'records']));
+        foreach ($current as $upload) {
+            $this->post(route('faculty.uploads.review', [$faculty, $upload]))->assertRedirect();
+        }
+        $this->assertTrue(DocumentProgress::forCurrent($faculty->fresh())['all_reviewed']);
+    }
+
+    public function test_faculty_reminder_lists_pending_recommenders_without_private_responses(): void
+    {
+        [$faculty, $type, $request] = $this->start('recommendation', 2);
+        $token = $faculty->fresh()->uploadToken();
+        auth()->logout();
+        foreach (['Submitted', 'Waiting'] as $name) {
+            $this->post(route('faculty.third-party.invite', [$token, $request]), [
+                'name' => $name, 'email' => strtolower($name).'@example.test', 'position' => 'Instructor',
+            ])->assertSessionHasNoErrors();
+        }
+        $first = FacultyThirdPartyInvitation::where('name', 'Submitted')->firstOrFail();
+        $data = ['name' => 'Submitted', 'organization' => 'Example', 'relationship' => 'Private relationship',
+            'signature' => 'Submitted', 'confirm' => '1'];
+        foreach (array_keys(FacultyThirdPartyPortalController::AREAS) as $key) {
+            $data['areas'][$key] = ['choice' => 'no_comment'];
+        }
+        $this->post(route('faculty.third-party.submit', $first->token()), $data)->assertSessionHasNoErrors();
+        Mail::mailer()->getSymfonyTransport()->flush();
+        app(FacultyDocumentNotifications::class)->send($faculty->fresh(), true, caseId: $request->case_id);
+        $mail = Mail::mailer()->getSymfonyTransport()->messages()->first()->getOriginalMessage();
+        $this->assertStringContainsString('Awaiting: Waiting', $mail->getTextBody());
+        $this->assertStringContainsString('1 response(s) still needed', $mail->getTextBody());
+        $this->assertStringNotContainsString('Awaiting: Submitted', $mail->getTextBody());
+        $this->assertStringNotContainsString('Private relationship', $mail->getTextBody());
     }
 
     public function test_recommendations_require_count_and_review_and_are_confidential(): void
@@ -131,10 +247,12 @@ class FacultyThirdPartyTest extends TestCase
         [$faculty, $type, $request] = $this->start('upload', 1);
         $token = $faculty->fresh()->uploadToken();
         auth()->logout();
+        $this->get(route('faculty.portal.show', $token))->assertOk()->assertSee('Invite third party');
         $this->post(route('faculty.third-party.invite', [$token, $request]), [
             'name' => 'Responder', 'email' => 'response@example.test',
         ])->assertSessionHasNoErrors();
         $invitation = FacultyThirdPartyInvitation::firstOrFail();
+        $this->get(route('faculty.portal.show', $token))->assertOk()->assertSee('Replace this person');
         $oldToken = $invitation->token();
         $invitation->update(['expires_at' => now()->subDay(), 'last_sent_at' => now()->subDays(3)]);
         $run = $request->documentCase->workflowRun;
@@ -158,12 +276,17 @@ class FacultyThirdPartyTest extends TestCase
             'name' => 'Responder', 'email' => 'response@example.test',
         ])->assertSessionHasNoErrors();
         $invitation = FacultyThirdPartyInvitation::firstOrFail();
-        $this->actingAs(User::factory()->create(['access_level' => 'billing_no_reports']))
-            ->post(route('faculty.third-party.staff-replace', [$faculty, $invitation]), [
-                'name' => 'Other', 'email' => 'other@example.test',
-            ])->assertForbidden();
         $admin = User::factory()->create(['is_admin' => true]);
         $this->actingAs($admin);
+        $this->get(route('faculty.show', $faculty))->assertOk()->assertDontSee('Invite third party')
+            ->assertDontSee('Replace this person');
+        $this->post("/records/faculty/{$faculty->id}/third-party/{$request->id}/invitations", [
+            'name' => 'Other', 'email' => 'other@example.test',
+        ])->assertNotFound();
+        $this->post("/records/faculty/{$faculty->id}/third-party/invitations/{$invitation->id}/replace", [
+            'name' => 'Other', 'email' => 'other@example.test',
+        ])->assertNotFound();
+        $this->assertDatabaseCount('faculty_third_party_invitations', 1);
         Workflows::cancelRun($request->documentCase->workflowRun, 'Cancelled by Records.', $admin);
         auth()->logout();
         $this->get(route('faculty.third-party.portal', $invitation->token()))->assertStatus(410);
@@ -263,6 +386,42 @@ class FacultyThirdPartyTest extends TestCase
         $this->assertStringContainsString(today()->addDays(10)->format('M j, Y'), $mail->getTextBody());
         $this->assertCount(1, $mail->getAttachments());
         $this->assertStringContainsString('Private response link', $mail->getTextBody());
+    }
+
+    public function test_online_recommendation_requires_third_party_provider_and_appears_on_faculty_portal(): void
+    {
+        $this->post(route('faculty.document-types.store'), [
+            'name' => 'Misconfigured recommendation', 'provider' => 'faculty',
+            'third_party_method' => 'recommendation',
+        ])->assertSessionHasErrors('provider');
+        $this->assertDatabaseMissing('faculty_document_types', ['name' => 'Misconfigured recommendation']);
+
+        $this->post(route('faculty.document-types.store'), [
+            'name' => 'Recommendation', 'provider' => 'faculty', 'third_party_method' => 'upload',
+        ])->assertSessionHasNoErrors();
+        $type = FacultyDocumentType::where('name', 'Recommendation')->firstOrFail();
+        $set = FacultyDocumentSet::create(['name' => 'Recommendation set', 'reminder_frequency' => 1]);
+        $set->documentTypes()->attach($type);
+        $faculty = Faculty::create(['first_name' => 'Example', 'last_name' => 'Faculty', 'email' => 'faculty@example.test']);
+        $this->post(route('faculty.assignments.store', $faculty), [
+            'set_id' => $set->id, 'due_date' => today()->addDays(30)->toDateString(),
+        ])->assertSessionHasNoErrors();
+        $type->update(['third_party_method' => 'recommendation']);
+        $this->put(route('faculty.document-types.update', $type), [
+            'name' => $type->name, 'provider' => 'third_party',
+            'third_party_method' => 'recommendation', 'third_party_count' => 2,
+            'third_party_reminder_days' => 1, 'set_ids' => [$set->id],
+        ])->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('faculty_document_types', ['id' => $type->id, 'third_party' => true]);
+        $this->assertDatabaseHas('faculty_third_party_requests', [
+            'case_id' => $faculty->documentCases()->firstOrFail()->id, 'document_type_id' => $type->id,
+        ]);
+        $token = $faculty->fresh()->uploadToken();
+        auth()->logout();
+
+        $this->get(route('faculty.portal.show', $token))->assertOk()
+            ->assertSee('Faculty position')->assertSee('Third-party name')
+            ->assertSee('Invite third party')->assertDontSee('Add file(s)');
     }
 
     private function start(string $method, int $count): array

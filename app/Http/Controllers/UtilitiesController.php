@@ -10,17 +10,30 @@ use Illuminate\Mail\Message;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
+use InvalidArgumentException;
 use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
+use Throwable;
 
 class UtilitiesController extends Controller
 {
     public function index()
     {
         $mailer = config('mail.default');
+        $host = config("mail.mailers.{$mailer}.host");
+        $port = config("mail.mailers.{$mailer}.port");
+        $scheme = config("mail.mailers.{$mailer}.scheme");
 
         return view('utilities.index', [
             'mailer' => $mailer,
             'transport' => config("mail.mailers.{$mailer}.transport"),
+            'smtp' => config("mail.mailers.{$mailer}.transport") === 'smtp' ? [
+                'url_configured' => (bool) config("mail.mailers.{$mailer}.url"),
+                'host' => is_string($host) && preg_match('/\A[a-z0-9._:\-\[\]]+\z/i', $host) ? $host : 'invalid or unset',
+                'port' => filter_var($port, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 65535]]) ?: 'invalid or unset',
+                'scheme' => $scheme === null || $scheme === '' ? 'automatic' : (in_array($scheme, ['smtp', 'smtps'], true) ? $scheme : 'invalid or unsupported'),
+            ] : null,
+            'configCached' => app()->configurationIsCached(),
             'pendingCleanup' => DB::table('workflow_file_cleanup')->count(),
         ]);
     }
@@ -75,11 +88,13 @@ class UtilitiesController extends Controller
             $sent = Mail::raw($data['body'], function (Message $message) use ($data) {
                 $message->from($data['sender'])->to($data['recipient'])->subject($data['subject']);
             });
-        } catch (TransportExceptionInterface $exception) {
-            report($exception);
+        } catch (TransportExceptionInterface|InvalidArgumentException $exception) {
+            $reference = (string) Str::uuid();
+            Log::error('Mail connection test failed.', ['reference' => $reference, 'user_id' => $request->user()->id, 'exception' => $exception]);
 
             return back()->withInput()->withErrors([
-                'mail' => 'The mail connection test failed. Check the server mail configuration, sender authorization, and application log for details.',
+                'mail' => 'The mail connection test failed. '.$this->mailFailureHint($exception)
+                    ." Reference: {$reference}. Search the application log for this reference; restrict access to the log because it may contain sensitive details.",
             ]);
         }
 
@@ -98,5 +113,27 @@ class UtilitiesController extends Controller
         };
 
         return redirect()->route('utilities.index')->withInput()->with('status', $status);
+    }
+
+    private function mailFailureHint(Throwable $exception): string
+    {
+        $message = strtolower($exception->getMessage());
+        $code = $exception->getCode();
+        if (! is_int($code) || $code < 400 || $code > 599) {
+            $code = preg_match('/\bgot code ["\']?([45]\d{2})\b/i', $message, $matches) ? (int) $matches[1] : null;
+        }
+
+        $hint = match (true) {
+            $exception instanceof InvalidArgumentException => 'The mail configuration or transport is invalid. Check the configured mailer and server configuration.',
+            str_contains($message, 'failed to authenticate') || $code === 535 || $code === 534 => 'SMTP authentication was rejected. Check the SMTP username, key permissions, and whether the running application has the current configuration.',
+            str_contains($message, 'getaddrinfo') || str_contains($message, 'name or service not known') || str_contains($message, 'php_network_getaddresses') => 'The mail server hostname could not be resolved. Check the SMTP host and server DNS.',
+            str_contains($message, 'timed out') || str_contains($message, 'timeout') => 'The mail connection timed out. Check outbound network access, firewall rules, SMTP host, and port.',
+            str_contains($message, 'connection refused') => 'The connection was refused. Check the SMTP host, port, and outbound network rules.',
+            str_contains($message, 'certificate') || str_contains($message, 'starttls') || str_contains($message, 'ssl operation failed') || str_contains($message, 'tls required') => 'The TLS connection failed. Check the SMTP port, encryption scheme, and server certificate trust.',
+            $code !== null => 'The mail server rejected the request. Check the provider response in the application log and verify sender authorization.',
+            default => 'The cause could not be classified safely. Check the provider response in the application log.',
+        };
+
+        return $hint.($code !== null ? " SMTP response code: {$code}." : '');
     }
 }

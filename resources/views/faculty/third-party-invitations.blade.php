@@ -1,5 +1,9 @@
-@php($request = $document['third_party_request'])
-@php($dueDate = $request->documentCase->assignments()->whereHas('requirements', fn ($query) => $query->where('document_type_id', $request->document_type_id))->min('due_date'))
+@php
+    $request = $document['third_party_request'];
+    $dueDate = $request->documentCase->assignments()->whereHas('requirements', fn ($query) => $query->where('document_type_id', $request->document_type_id))->min('due_date');
+    $key = $request->documentType->onboarding_key;
+    $limit = $request->documentCase->referral ? ($key === 'recommendation' ? 5 : (str_starts_with($key ?? '', 'letter-') ? 1 : null)) : null;
+@endphp
 <p>Third-party responses: {{ $document['third_party_submitted_count'] }} of {{ $request->required_count }} required.
     Reminders every {{ $request->reminder_days }} day(s).
     @if($dueDate)Due {{ \Carbon\Carbon::parse($dueDate)->format('M j, Y') }}.@endif</p>
@@ -7,22 +11,22 @@
     @foreach($request->invitations->whereNull('revoked_at') as $invitation)
         <li>{{ $invitation->name }} ({{ $invitation->email }}) —
             {{ $invitation->reopened ? 'response reopened' : ($invitation->submitted_at ? 'received' : 'awaiting response') }}
-            @if($editable)
+            @if($editable && ! $staff)
                 <details>
                     <summary>Replace this person</summary>
-                    <form method="post" action="{{ $staff ? route('faculty.third-party.staff-replace', [$faculty, $invitation]) : route('faculty.third-party.replace', [$token, $invitation]) }}">
+                    <form method="post" action="{{ route('faculty.third-party.replace', [$token, $invitation]) }}">
                         @csrf
                         <label>Name <input name="name" required maxlength="255"></label>
                         <label>Email <input type="email" name="email" required maxlength="255"></label>
                         <button>Replace and revoke old link</button>
                     </form>
                 </details>
-                @if($staff && $request->method === 'recommendation' && $invitation->submitted_at && ! $invitation->reopened)
-                    <form method="post" action="{{ route('faculty.third-party.reopen', [$faculty, $invitation]) }}">
-                        @csrf
-                        <button>Reopen response for changes</button>
-                    </form>
-                @endif
+            @endif
+            @if($editable && $staff && ! $request->documentCase->referral && in_array($request->method, ['recommendation', 'letter'], true) && $invitation->submitted_at && ! $invitation->reopened)
+                <form method="post" action="{{ route('faculty.third-party.reopen', [$faculty, $invitation]) }}">
+                    @csrf
+                    <button>Reopen response for changes</button>
+                </form>
             @endif
         </li>
     @endforeach
@@ -37,14 +41,17 @@
                         <a href="{{ route('faculty.uploads.download', [$faculty, $submission->upload]) }}">{{ $submission->upload->original_name }}</a>
                         — submitted {{ $submission->submitted_at->format('M j, Y g:i A') }}
                         @if($submission->upload->reviewed_at) — reviewed {{ $submission->upload->reviewed_at->format('M j, Y g:i A') }}@endif
+                        @foreach($submission->attachments as $attachment)
+                            <br>Attachment: <a href="{{ route('faculty.uploads.download', [$faculty, $attachment->upload]) }}">{{ $attachment->upload->original_name }}</a>
+                        @endforeach
                     </li>
                 @endforeach
             @endforeach
         </ul>
     </details>
 @endif
-@if($editable)
-    <form method="post" action="{{ $staff ? route('faculty.third-party.staff-invite', [$faculty, $request]) : route('faculty.third-party.invite', [$token, $request]) }}">
+@if(! $staff && $editable && ($limit === null || $request->invitations->whereNull('revoked_at')->count() < $limit))
+    <form method="post" action="{{ route('faculty.third-party.invite', [$token, $request]) }}">
         @csrf
         @if($request->method === 'recommendation')
             <label>Faculty position <input name="position" value="{{ $request->position }}" maxlength="255" required></label>

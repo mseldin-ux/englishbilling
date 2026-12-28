@@ -23,4 +23,6 @@ Artisan::command('workflows:run-pending', function () {
 
 Schedule::command('workflows:run-pending')->everyMinute()->withoutOverlapping();
 
-Schedule::command('faculty:send-document-reminders')->dailyAt('08:00')->withoutOverlapping();
+Schedule::command('faculty:send-document-reminders')->everyMinute()->withoutOverlapping();
+Schedule::command('faculty:send-referral-notifications')->everyMinute()->withoutOverlapping();
+Schedule::command('faculty:send-onboarding-notifications')->everyMinute()->withoutOverlapping();

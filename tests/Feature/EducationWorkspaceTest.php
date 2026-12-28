@@ -84,6 +84,7 @@ class EducationWorkspaceTest extends TestCase
 
     public function test_education_form_updates_only_permitted_student_education_and_repeating_fields(): void
     {
+        $this->actingAs(User::factory()->create(['access_level' => 'staff']));
         $page = $this->get('/education/'.$this->student->id.'/edit')->assertOk();
         $token = $page->viewData('editLock')['token'];
         $this->withHeader('X-Student-Lock', $token);
@@ -163,6 +164,7 @@ class EducationWorkspaceTest extends TestCase
 
     public function test_education_levels_and_practicum_choices_are_validated(): void
     {
+        $this->actingAs(User::factory()->create(['access_level' => 'staff']));
         $education = new StudentEducationField;
         $education->forceFill(['student_id' => $this->student->id])->save();
         $page = $this->get('/education/'.$this->student->id.'/edit')->assertOk();
@@ -172,6 +174,54 @@ class EducationWorkspaceTest extends TestCase
             'highest_level_education' => 'Not a valid level',
             'practicum_type' => 'Other',
         ])->assertUnprocessable()->assertJsonValidationErrors(['highest_level_education', 'practicum_type_other']);
+    }
+
+    public function test_education_can_view_but_not_modify_non_practicum_fields(): void
+    {
+        $page = $this->get('/education/'.$this->student->id.'/edit')->assertOk();
+        $document = new \DOMDocument;
+        @$document->loadHTML($page->getContent());
+        $xpath = new \DOMXPath($document);
+        $this->assertCount(1, $xpath->query('//fieldset[@disabled]//input[@name="first_name"]'));
+        $this->assertCount(1, $xpath->query('//fieldset[@disabled]//select[@name="program_id"]'));
+        $this->assertCount(1, $xpath->query('//fieldset[@disabled]//input[@name="pa_name"]'));
+        $this->assertCount(1, $xpath->query('//fieldset[not(@disabled)]//input[@name="school"]'));
+        $this->withHeader('X-Student-Lock', $page->viewData('editLock')['token']);
+        foreach ([
+            ['first_name' => 'Changed'],
+            ['program_id' => null],
+            ['field_consultant' => 'Changed'],
+            ['highest_level_education' => 'Other'],
+            ['school' => 'Practice site', 'first_name' => 'Changed'],
+        ] as $values) {
+            $this->patchJson('/education/'.$this->student->id, [
+                'version' => RecordVersion::of($this->student), ...$values,
+            ])->assertForbidden();
+        }
+        $this->assertSame('Avery', $this->student->fresh()->first_name);
+        $this->assertNull($this->student->fresh()->school);
+        $this->assertDatabaseMissing('student_education_fields', ['student_id' => $this->student->id]);
+    }
+
+    public function test_education_can_edit_practicum_and_partial_updates_preserve_age_rows(): void
+    {
+        $page = $this->get('/education/'.$this->student->id.'/edit')->assertOk();
+        $this->withHeader('X-Student-Lock', $page->viewData('editLock')['token']);
+        $url = '/education/'.$this->student->id;
+        $this->patch($url, [
+            'version' => RecordVersion::of($this->student), 'school' => 'Practice site',
+            'practicum_type' => 'Other', 'practicum_type_other' => 'Community placement',
+            'age_counts' => [['age' => '3-4', 'children_count' => 7]],
+        ])->assertRedirect();
+        $student = $this->student->fresh();
+        $this->assertSame('Practice site', $student->school);
+        $this->assertSame('Community placement', $student->educationFields->practicum_type_other);
+        $this->patch($url, ['version' => RecordVersion::of($student), 'practicum_address' => 'New address'])
+            ->assertRedirect();
+        $this->assertDatabaseHas('student_practicum_age_counts', ['student_id' => $student->id, 'age' => '3-4']);
+        $this->patch($url, ['version' => RecordVersion::of($student->fresh()), 'age_counts_present' => '1'])
+            ->assertRedirect();
+        $this->assertDatabaseMissing('student_practicum_age_counts', ['student_id' => $student->id]);
     }
 
     public function test_visit_summary_counts_complete_and_in_progress_visits(): void

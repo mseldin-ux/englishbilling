@@ -141,7 +141,7 @@ Admins assign one of six levels in **Users**:
 | Senior Staff | Full billing and report access and invoice-template management, without admin functions |
 | Billing Staff (No Reports) | Billing access without report pages/CSV exports or global payment-plan template management |
 | Records | Approved student records fields: view, search, copy, create, and edit; no billing-only fields or deletion. Also Forms and Workflows (staff stages except Finance clearance) |
-| Education | Education Student Records browse and edit view; no student creation, billing, or Forms access. Also Workflows |
+| Education | Search and view Education Student Records; edit practicum information and visits only. No student creation, billing, reports, email templates, or Forms access. Also Workflows and read-only faculty onboarding materials; may submit faculty referrals |
 | Forms | Forms only: create, edit, submit, and download forms; learner type-ahead shows name, cohort, and User ID only |
 
 These are labels, not numbered levels. The stored role values remain `staff`,
@@ -174,8 +174,7 @@ Education users open the Education Workspace; Forms users redirect to Forms.
 All levels except Education see a **Forms** navigation link.
 For billing users, **Brief Records View** appears immediately after **Create an
 AL** in navigation. Records-only users retain the **Student Records** link.
-Education users see only **Home**, **Student Records**, and **Workflows** in their
-top-level navigation.
+Education users also see **Faculty Referrals** in their top-level navigation.
 Billing Staff (No Reports) cannot open or modify global `/paymentplans` templates,
 including through direct requests. Their student-specific schedules remain
 available with the existing student-lock requirements.
@@ -250,9 +249,10 @@ remain unchanged. No Access records are imported by this migration.
 ## Education workspace
 
 The Education level has a separate `/education` browse and edit workspace and
-cannot create student records or access billing and Forms pages. Its editable
-profile, enrollment, support-team, and practicum fields are limited to the
-education form's whitelist. Student ID displays the primary key from `students.id`.
+cannot create student records or access billing, Brief Records, reports, email
+templates, or Forms pages. Education users can view profile, enrollment, and
+support-team fields, but can edit only Practicum Information and practicum
+visits. Student ID displays the primary key from `students.id`.
 Search uses the same multi-field filters and comparison options as Records.
 The student account flag is displayed read-only;
 enrollment status and tuition payment status are not shown.
@@ -269,7 +269,140 @@ confirmation prompt. The Education form reports completed visits (all fields
 present, with No counting as a completed response) and in-progress visits; at
 least three completed visits are expected.
 
-## Faculty document tracking
+## Faculty onboarding
+
+Education users can submit a **Faculty Referral** and see every referral and
+its documents, including recommendations, without editing documents. Records,
+Senior Staff, and admins can also submit referrals and manage the onboarding
+file. Referral attachments, personalized contracts, W-9s, forms, and other
+uploads are stored on the private local disk.
+
+An admin configures the shared blank W-9, Records and Finance email recipients,
+candidate invitation subject/message, and recommender reminder interval in
+**Workflow Settings**. Records selects the level and standard or portfolio
+pathway, attaches the manually prepared personalized contract, and approves
+setup. The candidate then receives a private portal link; delivery failures
+are reported and retried. Portfolio is available only for Infant/Toddler and
+Early Childhood.
+
+Both pathways request a signed contract, W-9, résumé, Montessori credentials,
+professional development chart, and verification certificates. Standard
+onboarding also requests a bachelor's or higher diploma/transcript and at least
+two, at most five, recommendations. Portfolio onboarding includes three
+separate essays (typed or uploaded), applicable education and award evidence,
+and one support letter each from a Montessori peer, an adult learner, and an
+individual of the candidate's choice. The chart and typed essays produce PDFs.
+Recommenders complete private online forms, may save drafts and attach
+supporting files, and submit with a typed signature. The candidate sees
+invitation status, never recommendation contents.
+
+Candidates upload Montessori credentials one file at a time, specifying the
+level, affiliation, and program name for each file. Replacements retain their
+own details and version history; older uploads without details remain available.
+Records and Education can view the details, and the approved ZIP includes
+`credential-details.json` mapping each current credential file to its labels.
+
+Candidates receive reminders for outstanding requirements approximately every
+24 hours, including pending recommender names; recommenders are reminded at
+the configured interval (default 48 hours). The scheduler checks every minute.
+When all required materials arrive, Records receives a review notification.
+Records reviews all current files and either approves the whole file or requests
+specific corrections from the candidate or a recommender. Correction
+instructions for a recommender are not shown to the candidate. A requested
+correction remains outstanding until a new submission is received and reviewed.
+
+Final approval locks the candidate portal and sends Finance a notification;
+Records can reopen it by requesting a correction. Unsent invitation, review,
+correction, and Finance notifications are retried by the scheduler. From an
+approved referral, authorized staff may download one ZIP containing the
+personalized contract, referral attachments, current reviewed files, PDFs of
+online forms and letters, and their supporting attachments. Missing storage
+files block approval or download rather than producing a partial archive.
+Documents are archived manually outside this system.
+
+## Faculty directory
+
+The Faculty Directory is separate from faculty document tracking and is
+searchable and editable by every authenticated user. It stores contact details,
+active/inactive status, working programs, roles, degrees, credentials, teaching
+experience, typed onboarding essays, and professional-development entries.
+Dates can be a year, year-month, or full date, with an optional end and original
+source text. Directory entries and their details can be deleted and restored.
+
+When an approved onboarding workflow completes, its available directory data
+is transferred once. Uploaded files and confidential recommender responses and
+contact details are not transferred. Possible matches are queued for staff
+review instead of overwriting an existing entry; a resolved merge fills blank
+fields and retains the original reviewed source for reference. Completed
+onboarding cannot be reopened; start another workflow if changes are required.
+Directory changes do not synchronize back to the completed workflow.
+
+After applying the directory migration, import the two supplied workbooks with:
+
+```sh
+php artisan faculty:import-directory "/path/to/Faculty Directory.xlsx" "/path/to/Early Childhood Faculty Chart.xlsx"
+```
+
+The command imports both Active and Inactive chart sheets, preserves ambiguous
+values and partial dates, and queues potential duplicates or incomplete rows for
+review in the directory. Re-running it with the same files does not duplicate
+sources. Workbooks contain personal information: keep them outside the public
+web root and source control. Previously completed workflows are not backfilled.
+
+To merge queued sources with exactly one matching name or email, run
+`php artisan faculty:merge-exact-matches`. Name matching ignores case and
+whitespace and accounts for last-name-first notation. Multiple and deleted
+matches are left for review. Sources with other issues remain in the review
+queue after merging. Existing values are not overwritten.
+
+`php artisan faculty:add-unmatched-pending` adds pending sources with a usable
+name and no possible name or email match. Deleted entries also count as matches.
+Sources with other data issues remain in the review queue after being added.
+
+`php artisan faculty:merge-trailing-separator-matches` cleans stray trailing
+name separators and merges queued sources only when their cleaned name has one
+unambiguous exact match. Other issues and uncertain matches remain for review.
+
+### Moving the reviewed directory to an empty deployment
+
+Back up both databases and pause directory edits and onboarding completions on
+both systems for the duration of the transfer. Deploy the same application
+version and run its migrations on the destination. Do not import the workbooks
+there: that would omit the local reviews and edits.
+
+On the source, create a new snapshot file in a private directory outside the
+application:
+
+```sh
+php artisan faculty:export-directory-snapshot /private/path/faculty-directory.json
+```
+
+Copy it to the destination over an approved encrypted channel. The file contains
+personal information; restrict access and do not commit it to source control or
+place it under the web root. Check its SHA-256 against the export output before
+importing, for example:
+
+```sh
+php -r 'echo hash_file("sha256", $argv[1]), PHP_EOL;' /private/path/faculty-directory.json
+```
+
+Each user who resolved a source must have exactly one destination user with the
+same email address. Then, on the destination:
+
+```sh
+php artisan faculty:import-directory-snapshot /private/path/faculty-directory.json
+```
+
+The import refuses nonempty directory tables and runs in a transaction. It
+preserves directory IDs, soft-deleted records, source payloads and review status,
+and maps reviewers by email rather than copying user IDs. Both commands refuse
+directory sources from onboarding workflows, which need a separate migration
+plan because their source keys refer to environment-specific workflow IDs.
+Compare the counts and hash printed by both commands, check representative
+entries and review items, and resume work only after verification. Retain or
+remove transfer files according to your secure backup policy.
+
+## Legacy faculty document tracking
 
 The **Faculty Documents** workspace is available to Records users, Senior Staff,
 and admins. Billing Staff and Education users cannot access it. Faculty profiles
@@ -282,9 +415,9 @@ set adds that requirement to active or paused assignments and notifies affected
 faculty when it is a faculty-provided document. Completed and cancelled cycles
 retain their original requirements and history.
 
-The **Forms** page includes a faculty onboarding form that creates a
+The **Forms** page also includes a legacy faculty document request form that creates a
 faculty record, assigns an active document set, and emails an upload link in
-one submission. The due date defaults to 30 days from today and can be changed
+one submission. It is not the onboarding referral workflow. The due date defaults to 30 days from today and can be changed
 before submitting. This action is available to Records users, Senior Staff,
 and admins.
 
@@ -292,13 +425,26 @@ Each faculty request cycle is represented by a Faculty Documents workflow run.
 Additional sets assigned while a run is active or paused join that cycle. A new
 cycle starts after the previous run is completed or cancelled. Uploads and
 reviews automatically complete the run once every required current file is
-reviewed. Admins can use the standard skip-with-reason action to complete a run
+reviewed. For legacy requests, admins can use the standard skip-with-reason action to complete a run
 when missing documents are formally waived; replacing a file reopens an
 automatically completed run until the replacement is reviewed. Cancelling a run
 revokes the faculty member's shared upload link. The workflow retains the
 faculty-specific assignments, upload versions, reminders, and notification
 logic as its domain data; workflow runs provide lifecycle status, history, and
 standard staff controls.
+Referral-based onboarding instead requires explicit Records approval and cannot
+skip the collection stage.
+
+On the faculty record, Records can replace a set in the active request. For
+onboarding, replacement switches between the supported Standard and Portfolio
+pathways and is available while collecting documents, provided no corrections
+are outstanding. Portfolio remains limited to Infant/Toddler and Early
+Childhood. Submitted files, reviews, and recommender responses are retained;
+requirements and the candidate's portal reflect the new set. Records can see
+files outside the current sets, and a workflow event records the change.
+Candidates receive an updated-requirements email; onboarding notification
+failures are retried by the scheduler. Approved and prior cycles cannot be
+replaced.
 
 Records staff can edit active document types and sets, or archive and restore
 either catalog item. Archiving hides a set from new assignments and an archived
@@ -313,7 +459,8 @@ default. Records can issue or resend a link with a chosen expiry, replace an
 expired link, or revoke it. Links use random tokens, stored as a hash and
 encrypted value. Files are stored on the private local disk, never the public
 storage disk. Uploads accept PDF, JPEG, PNG, DOC, or DOCX files up to 20 MB.
-Faculty can add up to 20 files per document type in one upload, and replace an
+Faculty can add up to 20 files per document type in one upload (except Montessori
+credentials, which are submitted individually with their details), and replace an
 individual file without affecting the others. Each file has its own version
 history and upload timestamp. Records staff can review each current file
 independently; a set is complete only when each required type has at least one
@@ -330,10 +477,15 @@ optional PDF can be attached to invitations, or a form URL can be supplied
 instead. External forms do not report completion automatically: the third party
 must upload the response. A provider cannot be changed after the type is
 assigned; create a new type instead.
+To request recommendations, set **Provider** to **Third party** and
+**Third-party response** to **Online recommendation form**, then include that
+document type in the set assigned to the faculty member. Choosing the response
+method alone does not change the provider, and creating a type alone does not
+add it to a set.
 
 The faculty portal lets the faculty member enter third-party names and email
-addresses and, for recommendations, the position sought. Records can also add
-or replace invitees. Each person receives a separate 60-day private link;
+addresses and, for recommendations, the position sought. Only the faculty member
+can add or replace invitees. Each person receives a separate 60-day private link;
 replacing them revokes that link and preserves their previous submissions for
 Records. Invitees can exceed the required count. Reminders use the type's
 interval and stop once enough responses arrive; the earliest due date applies
@@ -345,6 +497,11 @@ Records can reopen a submitted online form for changes while the cycle is
 active or paused; previous versions remain in the history. Settings changes apply
 to active or paused cycles, not completed cycles. A new workflow cycle
 requests fresh third-party responses.
+
+Recommenders can save an incomplete online recommendation as a private draft
+and return to it using their invitation link. A draft does not count as a
+submission. Final submission clears the draft; further changes require Records
+to reopen the response. Faculty cannot see drafts or submitted recommendations.
 
 The built-in recommendation form asks the recommender to confirm or edit their
 name, enter their title/organization and professional relationship to the
@@ -375,7 +532,7 @@ Complete sets can be downloaded as ZIP archives containing all current files,
 organized into folders by document type. Faculty search supports name/email,
 set, missing-document and review-status filters, plus sorting by name, email,
 due date, missing status, or review status. The summary count includes faculty
-with at least one missing required document in the current request cycle. A daily 08:00 scheduled command
+with at least one missing required document in the current request cycle. A scheduled command checked every minute
 sends reminders according to each set's reminder frequency, and sends due
 incomplete-status summaries. Faculty reminders stop for a document once it has
 been uploaded. Expired links are renewed for pending reminders; revoked links
@@ -390,8 +547,9 @@ uploads and notification settings by
 workflow tracking by `2026_12_19_190000_integrate_faculty_documents_with_workflows.php`.
 Third-party requests and recommendation submissions are added by
 `2026_12_19_200000_add_faculty_third_party_requests.php`.
-The Laravel
-scheduler must be running for daily reminders:
+Faculty onboarding adds migrations `2026_12_26_000001` through
+`2026_12_26_000004`. The Laravel scheduler must be running for reminders and
+notification retries:
 
 ```sh
 php artisan schedule:work
@@ -887,8 +1045,9 @@ When the last stage finishes, the run is marked **Completed** with its date.
 - **Workflow runs** (`/workflows/course-completion`): filters for learner,
   status, current stage and who it is waiting on, plus counts per stage.
   Faculty document runs can be searched by faculty name, email, or ID.
-  Uploads and reviews advance the run automatically; admins can skip the
-  collection stage with a reason when requirements are waived. Pause, resume,
+  Uploads and reviews advance legacy runs automatically; admins can skip their
+  collection stage with a reason. Referral-based onboarding instead requires
+  Records' final approval and cannot be skipped. Pause, resume,
   cancellation, history, and search use the standard workflow controls.
   Each stage in the stage list has an ⓘ button. It opens a guide with:
   - what the stage does;
@@ -1806,9 +1965,13 @@ The page displays the configured mailer and transport, but never credentials.
 With `log` or `array`, it explicitly reports that no email is delivered.
 With a delivery transport, acceptance does not guarantee inbox delivery;
 check the inbox and provider logs (a failover mailer can use its fallback).
-Transport failures appear on the form, with diagnostics in the application
-log. Server mail configuration is still managed through `.env`; rebuild
-the configuration cache after changing it.
+Transport failures show a likely category, any SMTP response code, and a
+reference ID. Search the application log for the reference to see the full
+error; restrict access to that log because provider diagnostics can contain
+sensitive data. The page shows the configuration cache status and, unless a
+mail URL overrides them, the configured SMTP host, port, and scheme. It never
+displays the mail URL or credentials. Server mail configuration is still
+managed through `.env`; rebuild the configuration cache after changing it.
 
 **Email (SendGrid).**
 

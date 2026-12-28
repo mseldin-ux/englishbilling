@@ -37,7 +37,10 @@ class StaffSession
 
             // External mail must not run inside the automatically retried transaction.
             return $request->routeIs('invoices.email', 'utilities.learner.delete', 'utilities.learner.cleanup',
-                'faculty.third-party.staff-invite', 'faculty.third-party.staff-replace', 'faculty.third-party.reopen') ? null : $next($request);
+                'faculty.third-party.reopen',
+                'faculty.upload-link.issue', 'faculty.assignments.update', 'faculty.assignments.replace',
+                'faculty-referrals.store', 'faculty-referrals.setup', 'faculty-referrals.approve', 'faculty-referrals.corrections',
+                'faculty-referrals.archive') ? null : $next($request);
         }, 3);
         if ($response === null) {
             $response = $next($request);

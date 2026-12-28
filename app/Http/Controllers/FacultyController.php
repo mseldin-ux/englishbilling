@@ -12,9 +12,11 @@ use App\Models\FacultyDocumentCase;
 use App\Models\FacultyDocumentSet;
 use App\Models\FacultyDocumentType;
 use App\Models\FacultyDocumentUpload;
+use App\Models\FacultyReferral;
 use App\Models\FacultySetAssignment;
 use App\Models\FacultyThirdPartyRequest;
 use App\Models\FacultyThirdPartySubmission;
+use App\Models\FacultyThirdPartySubmissionFile;
 use App\Models\User;
 use App\Workflows\FacultyDocumentsWorkflow;
 use App\Workflows\Workflows;
@@ -112,6 +114,7 @@ class FacultyController extends Controller
         $progress = DocumentProgress::for($faculty);
         $activeCaseId = DocumentProgress::currentCaseId($faculty);
         $availableSets = FacultyDocumentSet::whereNull('archived_at')
+            ->whereDoesntHave('documentTypes', fn ($query) => $query->whereNotNull('onboarding_key'))
             ->whereNotIn('id', $faculty->setAssignments
                 ->where('case_id', $activeCaseId)->pluck('set_id'))
             ->whereHas('documentTypes', fn (Builder $query) => $query->whereNull('faculty_document_types.archived_at'))
@@ -123,6 +126,7 @@ class FacultyController extends Controller
             'faculty' => $faculty,
             'progress' => $progress,
             'currentProgress' => DocumentProgress::forCurrent($faculty),
+            'currentCaseId' => $activeCaseId,
             'availableSets' => $availableSets,
             'documentTypes' => FacultyDocumentType::whereNull('archived_at')->orderBy('name')->get(),
         ]);
@@ -143,6 +147,7 @@ class FacultyController extends Controller
     public function createFromForms()
     {
         $sets = FacultyDocumentSet::whereNull('archived_at')
+            ->whereDoesntHave('documentTypes', fn ($query) => $query->whereNotNull('onboarding_key'))
             ->whereHas('documentTypes', fn ($query) => $query->whereNull('faculty_document_types.archived_at'))
             ->with(['documentTypes' => fn ($query) => $query->whereNull('faculty_document_types.archived_at')])
             ->orderBy('name')->get();
@@ -161,6 +166,7 @@ class FacultyController extends Controller
             'due_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:today'],
         ]);
         $set = FacultyDocumentSet::whereNull('archived_at')
+            ->whereDoesntHave('documentTypes', fn ($query) => $query->whereNotNull('onboarding_key'))
             ->with(['documentTypes' => fn ($query) => $query->whereNull('faculty_document_types.archived_at')])
             ->findOrFail($data['set_id']);
         abort_if($set->documentTypes->isEmpty(), 422, 'This document set has no active document types.');
@@ -236,7 +242,10 @@ class FacultyController extends Controller
         abort_if($set->documentTypes->isEmpty(), 422, 'This document set has no document types.');
         [$assignment, $case, $isNew] = DB::transaction(function () use ($faculty, $set, $data, $request) {
             $lockedFaculty = Faculty::whereKey($faculty->id)->lockForUpdate()->firstOrFail();
+            abort_if($lockedFaculty->documentCases()->latest('id')->first()?->referral !== null, 409,
+                'Faculty onboarding requirements are managed on the referral page.');
             [$case, $isNew] = $this->activeOrNewCase($lockedFaculty, $request->user());
+            abort_if($case->referral?->status === 'awaiting_setup', 409, 'Records must approve the referral setup before assigning documents.');
             if ($lockedFaculty->setAssignments()->where('case_id', $case->id)->where('set_id', $set->id)->exists()) {
                 throw ValidationException::withMessages(['set_id' => 'This document set is already assigned in the current request.']);
             }
@@ -294,6 +303,7 @@ class FacultyController extends Controller
     ) {
         abort_unless($assignment->faculty_id === $faculty->id, 404);
         $assignment->load('documentCase.workflowRun');
+        abort_if($assignment->documentCase?->referral?->status === 'approved', 409, 'The approved file is locked.');
         abort_unless(in_array($assignment->documentCase?->workflowRun?->status, ['active', 'paused'], true), 409,
             'Assignments in completed or cancelled request cycles are read-only.');
         $data = $request->validate([
@@ -325,6 +335,7 @@ class FacultyController extends Controller
     {
         abort_unless($assignment->faculty_id === $faculty->id, 404);
         $assignment->load('documentCase.workflowRun');
+        abort_if($assignment->documentCase?->referral !== null, 409, 'Onboarding requirements cannot be removed.');
         abort_unless(in_array($assignment->documentCase?->workflowRun?->status, ['active', 'paused'], true), 409,
             'Assignments in completed or cancelled request cycles are read-only.');
         $caseId = $assignment->case_id;
@@ -346,6 +357,7 @@ class FacultyController extends Controller
             'document_type_ids.*' => ['required', 'integer', 'distinct',
                 Rule::exists('faculty_document_types', 'id')->where(fn ($query) => $query->whereNull('archived_at'))],
         ]);
+        $this->assertGenericTypes($data['document_type_ids']);
         $set = DB::transaction(function () use ($data) {
             $set = FacultyDocumentSet::create([
                 'name' => $data['name'],
@@ -365,6 +377,7 @@ class FacultyController extends Controller
     public function updateSet(Request $request, FacultyDocumentSet $set, FacultyDocumentNotifications $notifications)
     {
         abort_if($set->archived_at !== null, 404);
+        abort_if($set->documentTypes()->whereNotNull('onboarding_key')->exists(), 409, 'Onboarding requirements are managed by the onboarding workflow.');
         $data = $request->validate([
             'name' => ['required', 'string', 'max:128', Rule::unique('faculty_document_sets', 'name')->ignore($set->id)],
             'description' => ['nullable', 'string', 'max:4000'],
@@ -374,6 +387,7 @@ class FacultyController extends Controller
             'document_type_ids' => ['required', 'array', 'min:1'],
             'document_type_ids.*' => ['required', 'integer', 'distinct', 'exists:faculty_document_types,id'],
         ]);
+        $this->assertGenericTypes($data['document_type_ids']);
         $effectiveNotify = array_key_exists('notify', $data) ? $data['notify'] : $set->notify;
         $effectiveStatusFrequency = array_key_exists('status_frequency', $data)
             ? $data['status_frequency']
@@ -452,6 +466,7 @@ class FacultyController extends Controller
             'set_ids.*' => ['required', 'integer', 'distinct',
                 Rule::exists('faculty_document_sets', 'id')->where(fn ($query) => $query->whereNull('archived_at'))],
         ]);
+        $this->assertGenericSets($data['set_ids'] ?? []);
         $settings = $this->thirdPartySettings($request, $data);
         try {
             [$type, $affectedAssignments] = DB::transaction(function () use ($data, $settings) {
@@ -488,6 +503,7 @@ class FacultyController extends Controller
     public function updateDocumentType(Request $request, FacultyDocumentType $type, FacultyDocumentNotifications $notifications)
     {
         abort_if($type->archived_at !== null, 404);
+        abort_if($type->onboarding_key !== null, 409, 'Onboarding requirements are managed by the onboarding workflow.');
         $data = $request->validate([
             'name' => ['required', 'string', 'max:128', Rule::unique('faculty_document_types', 'name')->ignore($type->id)],
             'instructions' => ['nullable', 'string', 'max:4000'],
@@ -496,15 +512,21 @@ class FacultyController extends Controller
             'set_ids' => ['sometimes', 'array'],
             'set_ids.*' => ['required', 'integer', 'distinct', 'exists:faculty_document_sets,id'],
         ]);
+        $this->assertGenericSets($data['set_ids'] ?? []);
         $provider = $data['provider'] ?? ($type->third_party ? 'third_party' : (($data['staff_provided'] ?? $type->staff_provided) ? 'staff' : 'faculty'));
+        $safeProviderPromotion = ! $type->third_party
+            && ! $type->staff_provided
+            && $provider === 'third_party'
+            && ! $type->uploads()->exists();
         if ($type->requirements()->exists()
             && (($provider === 'third_party') !== $type->third_party
-                || ($provider === 'staff') !== $type->staff_provided)) {
+                || ($provider === 'staff') !== $type->staff_provided)
+            && ! $safeProviderPromotion) {
             throw ValidationException::withMessages(['provider' => 'The provider cannot be changed after this type has been assigned. Create a new document type instead.']);
         }
         $settings = $this->thirdPartySettings($request, $data, $type);
         try {
-            $affectedAssignments = DB::transaction(function () use ($type, $data, $settings) {
+            $affectedAssignments = DB::transaction(function () use ($type, $data, $settings, $safeProviderPromotion) {
                 $previousSetIds = $type->sets()->pluck('faculty_document_sets.id')->all();
                 $requestedSetIds = collect($data['set_ids'] ?? [])->map(fn ($id) => (int) $id)->unique()->values()->all();
                 $previousArchivedSetIds = $type->sets()->whereNotNull('archived_at')
@@ -520,6 +542,7 @@ class FacultyController extends Controller
                     ->whereNull('archived_at')->pluck('id')->all();
                 $setIds = array_values(array_unique([...$activeSetIds, ...$previousArchivedSetIds]));
                 $newSetIds = array_diff($activeSetIds, $previousSetIds);
+                $promotedToThirdParty = $safeProviderPromotion && ($data['provider'] ?? null) === 'third_party';
                 $type->update([
                     'name' => $data['name'],
                     'instructions' => $data['instructions'] ?? null,
@@ -535,6 +558,15 @@ class FacultyController extends Controller
                 $type->sets()->sync($setIds);
 
                 $affected = [];
+                if ($promotedToThirdParty) {
+                    foreach ($type->requirements()->with('assignment.documentCase.workflowRun')->get() as $requirement) {
+                        $assignment = $requirement->assignment;
+                        if (in_array($assignment?->documentCase?->workflowRun?->status, ['active', 'paused'], true)) {
+                            app(ThirdPartyRequests::class)->ensure($assignment->documentCase, $type);
+                            $affected[] = $assignment->id;
+                        }
+                    }
+                }
                 foreach (FacultyDocumentSet::whereIn('id', $newSetIds)->get() as $set) {
                     foreach ($set->assignments()
                         ->whereHas('documentCase.workflowRun', fn ($query) => $query->whereIn('status', ['active', 'paused']))
@@ -575,6 +607,7 @@ class FacultyController extends Controller
     public function archiveDocumentType(FacultyDocumentType $type)
     {
         abort_if($type->archived_at !== null, 404);
+        abort_if($type->onboarding_key !== null, 409);
         $type->forceFill(['archived_at' => now()])->save();
 
         return back()->with('status', "{$type->name} was archived. Existing assignments and upload history were retained.");
@@ -591,6 +624,7 @@ class FacultyController extends Controller
     public function archiveSet(FacultyDocumentSet $set)
     {
         abort_if($set->archived_at !== null, 404);
+        abort_if($set->documentTypes()->whereNotNull('onboarding_key')->exists(), 409);
         $set->forceFill(['archived_at' => now()])->save();
 
         return back()->with('status', "{$set->name} was archived. Existing assignments and upload history were retained.");
@@ -607,13 +641,20 @@ class FacultyController extends Controller
     public function sets()
     {
         return view('faculty.sets', [
-            'sets' => FacultyDocumentSet::with('documentTypes')->withCount('assignments')->orderBy('name')->get(),
-            'documentTypes' => FacultyDocumentType::with('sets')->withCount(['sets', 'requirements', 'uploads'])->orderBy('name')->get(),
+            'sets' => FacultyDocumentSet::whereDoesntHave('documentTypes', fn ($query) => $query->whereNotNull('onboarding_key'))
+                ->with('documentTypes')->withCount('assignments')->orderBy('name')->get(),
+            'documentTypes' => FacultyDocumentType::whereNull('onboarding_key')->with('sets')->withCount(['sets', 'requirements', 'uploads'])->orderBy('name')->get(),
         ]);
     }
 
     public function issueLink(Request $request, Faculty $faculty, FacultyDocumentNotifications $notifications)
     {
+        abort_if($faculty->documentCases()->whereHas('referral', fn ($query) => $query->where('status', 'awaiting_setup'))
+            ->whereHas('workflowRun', fn ($query) => $query->whereIn('status', ['active', 'paused']))->exists(),
+            409, 'Records must approve the referral setup before sending a portal link.');
+        abort_if($faculty->documentCases()->whereHas('referral', fn ($query) => $query->where('status', 'approved'))
+            ->whereHas('workflowRun', fn ($query) => $query->whereIn('status', ['active', 'paused', 'completed']))->exists(),
+            409, 'Request a correction before issuing another onboarding link.');
         $data = $request->validate([
             'expires_at' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:today'],
         ]);
@@ -621,10 +662,16 @@ class FacultyController extends Controller
             ? Carbon::parse($data['expires_at'])->endOfDay()
             : now()->addDays(60);
         $caseId = DocumentProgress::currentCaseId($faculty);
+        $referral = FacultyReferral::where('case_id', $caseId)->first();
         $notifications->issueLink($faculty, $expiresAt);
         $faculty->refresh();
-        $notifications->send($faculty, false, true, null, $caseId);
+        $notifications->send($faculty, false, true, null, $caseId, $referral?->requirements_changed ?? false);
         $notifications->markMissingRequirementsNotified($faculty, $caseId);
+        if ($referral) {
+            FacultyReferral::whereKey($referral->id)->where('invitation_version', $referral->invitation_version)
+                ->whereNull('invitation_notified_at')
+                ->update(['invitation_notified_at' => now(), 'invitation_claimed_at' => null, 'requirements_changed' => false]);
+        }
 
         return back()->with('status', 'A new secure upload link was emailed. The previous link no longer works.');
     }
@@ -670,11 +717,19 @@ class FacultyController extends Controller
         $replaceGroupId = $data['replace_group'] ?? null;
         DB::transaction(function () use ($faculty, $type, $files, $replaceGroupId, $uploadStore, $request) {
             $lockedFaculty = Faculty::whereKey($faculty->id)->lockForUpdate()->firstOrFail();
+            $caseId = DocumentProgress::currentCaseId($lockedFaculty);
+            $onboarding = $caseId !== null && $lockedFaculty->documentCases()->whereKey($caseId)->whereHas('referral')->exists();
+            abort_if($onboarding && $lockedFaculty->documentCases()->whereKey($caseId)
+                ->whereHas('referral', fn ($query) => $query->where('status', 'approved'))->exists(), 409, 'The approved file is locked.');
             $eligible = $lockedFaculty->setAssignments()
+                ->when($onboarding, fn ($query) => $query->where('case_id', $caseId))
                 ->whereHas('requirements', fn ($query) => $query->where('document_type_id', $type->id))->exists();
             abort_unless($eligible, 404);
             if ($replaceGroupId !== null) {
                 $groupQuery = $lockedFaculty->uploads()->where('document_type_id', $type->id);
+                if ($onboarding) {
+                    $groupQuery->where('case_id', $caseId);
+                }
                 if ($replaceGroupId === 'legacy') {
                     $groupQuery->whereNull('file_group_id');
                 } else {
@@ -683,7 +738,7 @@ class FacultyController extends Controller
                 abort_unless($groupQuery->exists(), 404);
             }
 
-            $uploadStore->store($lockedFaculty, $type, $files, $replaceGroupId, $request->user()->id);
+            $uploadStore->store($lockedFaculty, $type, $files, $replaceGroupId, $request->user()->id, $onboarding ? $caseId : null);
         });
 
         $workflowSync->documentChanged($faculty, $type->id, $request->user());
@@ -704,6 +759,8 @@ class FacultyController extends Controller
         abort_unless($upload->faculty_id === $faculty->id, 404);
         DB::transaction(function () use ($request, $faculty, $upload) {
             $lockedFaculty = Faculty::whereKey($faculty->id)->lockForUpdate()->firstOrFail();
+            abort_if($upload->case_id !== null && $lockedFaculty->documentCases()->whereKey($upload->case_id)
+                ->whereHas('referral', fn ($query) => $query->where('status', 'approved'))->exists(), 409, 'The approved file is locked.');
             $query = $lockedFaculty->uploads()->where('document_type_id', $upload->document_type_id);
             if ($upload->file_group_id === null) {
                 $query->whereNull('file_group_id');
@@ -713,6 +770,8 @@ class FacultyController extends Controller
             $latest = $query->latest('id')->firstOrFail();
             abort_unless($latest->id === $upload->id, 409, 'Only the current upload can be marked reviewed.');
             $thirdPartySubmission = FacultyThirdPartySubmission::with('invitation')->where('upload_id', $upload->id)->first();
+            $thirdPartySubmission ??= FacultyThirdPartySubmissionFile::with('submission.invitation')
+                ->where('upload_id', $upload->id)->first()?->submission;
             if ($thirdPartySubmission !== null) {
                 $invitation = $thirdPartySubmission->invitation;
                 abort_if($invitation->revoked_at !== null || $invitation->reopened
@@ -741,6 +800,7 @@ class FacultyController extends Controller
     public function downloadSet(Faculty $faculty, FacultySetAssignment $assignment)
     {
         abort_unless($assignment->faculty_id === $faculty->id, 404);
+        abort_if($assignment->documentCase?->referral !== null, 409, 'Download the complete file from the approved referral.');
         $faculty->load(['setAssignments.set', 'setAssignments.requirements.documentType', 'uploads']);
         $progress = DocumentProgress::for($faculty, $assignment->case_id);
         $assignmentStatus = $progress['assignments']->first(
@@ -818,10 +878,14 @@ class FacultyController extends Controller
             .'join faculty_assignment_documents as fad on fad.assignment_id = fsa.id '
             .'left join faculty_third_party_requests as ftr on ftr.case_id = fsa.case_id and ftr.document_type_id = fad.document_type_id '
             .'where fsa.faculty_id = faculties.id and fsa.case_id = '.$this->currentCaseSql().' '
-            .'and ((ftr.id is null and not exists (select 1 from faculty_document_uploads as fdu '
-            .'where fdu.faculty_id = faculties.id and fdu.document_type_id = fad.document_type_id)) '
+            .'and (exists (select 1 from faculty_onboarding_corrections as foc '
+            .'join faculty_referrals as fr on fr.id = foc.referral_id '
+            .'where fr.case_id = fsa.case_id and foc.document_type_id = fad.document_type_id and foc.completed_at is null) '
+            .'or (fad.optional = 0 and ((ftr.id is null and not exists (select 1 from faculty_document_uploads as fdu '
+            .'where fdu.faculty_id = faculties.id and fdu.document_type_id = fad.document_type_id '
+            .'and (not exists (select 1 from faculty_referrals as fr where fr.case_id = fsa.case_id) or fdu.case_id = fsa.case_id))) '
             .'or (ftr.id is not null and (select count(*) from faculty_third_party_invitations as fti '
-            .'where fti.request_id = ftr.id and fti.revoked_at is null and fti.submitted_at is not null and fti.reopened = 0) < ftr.required_count))';
+            .'where fti.request_id = ftr.id and fti.revoked_at is null and fti.submitted_at is not null and fti.reopened = 0) < ftr.required_count))))';
     }
 
     private function reviewPendingExistsSql(): string
@@ -830,15 +894,18 @@ class FacultyController extends Controller
             .'join faculty_assignment_documents as fad on fad.assignment_id = fsa.id '
             .'join faculty_document_uploads as fdu on fdu.faculty_id = faculties.id '
             .'and fdu.document_type_id = fad.document_type_id '
+            .'and (not exists (select 1 from faculty_referrals as fr where fr.case_id = fsa.case_id) or fdu.case_id = fsa.case_id) '
             .'and not exists (select 1 from faculty_document_uploads as newer '
             .'where newer.faculty_id = fdu.faculty_id and newer.document_type_id = fdu.document_type_id '
+            .'and (not exists (select 1 from faculty_referrals as fr where fr.case_id = fsa.case_id) or newer.case_id = fsa.case_id) '
             .'and ((newer.file_group_id is null and fdu.file_group_id is null) '
             .'or newer.file_group_id = fdu.file_group_id) and newer.id > fdu.id) '
             .'left join faculty_third_party_requests as ftr on ftr.case_id = fsa.case_id and ftr.document_type_id = fad.document_type_id '
             .'where fsa.faculty_id = faculties.id and fsa.case_id = '.$this->currentCaseSql().' and fdu.reviewed_at is null '
             .'and (ftr.id is null or exists (select 1 from faculty_third_party_invitations as fti '
             .'join faculty_third_party_submissions as fts on fts.invitation_id = fti.id '
-            .'where fti.request_id = ftr.id and fti.revoked_at is null and fti.reopened = 0 and fts.upload_id = fdu.id '
+            .'where fti.request_id = ftr.id and fti.revoked_at is null and fti.reopened = 0 '
+            .'and (fts.upload_id = fdu.id or exists (select 1 from faculty_third_party_submission_files as ftsf where ftsf.submission_id = fts.id and ftsf.upload_id = fdu.id)) '
             .'and fts.id = (select max(fts2.id) from faculty_third_party_submissions as fts2 where fts2.invitation_id = fti.id)))';
     }
 
@@ -857,6 +924,7 @@ class FacultyController extends Controller
         if ($assignmentIds === []) {
             return;
         }
+
         $assignments = FacultySetAssignment::with(['faculty', 'documentCase.workflowRun'])
             ->whereIn('id', $assignmentIds)->get();
         foreach ($assignments->unique('case_id') as $assignment) {
@@ -890,6 +958,20 @@ class FacultyController extends Controller
         }
     }
 
+    private function assertGenericSets(array $setIds): void
+    {
+        if (FacultyDocumentSet::whereIn('id', $setIds)->whereHas('documentTypes', fn ($query) => $query->whereNotNull('onboarding_key'))->exists()) {
+            throw ValidationException::withMessages(['set_ids' => 'Onboarding requirements cannot be modified here.']);
+        }
+    }
+
+    private function assertGenericTypes(array $typeIds): void
+    {
+        if (FacultyDocumentType::whereIn('id', $typeIds)->whereNotNull('onboarding_key')->exists()) {
+            throw ValidationException::withMessages(['document_type_ids' => 'Onboarding requirements cannot be modified here.']);
+        }
+    }
+
     private function activeOrNewCase(Faculty $faculty, ?User $user): array
     {
         $case = $faculty->documentCases()
@@ -918,6 +1000,12 @@ class FacultyController extends Controller
     private function thirdPartySettings(Request $request, array $data, ?FacultyDocumentType $type = null): array
     {
         $provider = $data['provider'] ?? ($type?->third_party ? 'third_party' : (($data['staff_provided'] ?? $type?->staff_provided) ? 'staff' : 'faculty'));
+        $method = $data['third_party_method'] ?? $type?->third_party_method ?? 'upload';
+        if ($method === 'recommendation' && $provider !== 'third_party') {
+            throw ValidationException::withMessages([
+                'provider' => 'The online recommendation form requires Third party as the provider.',
+            ]);
+        }
         $url = array_key_exists('third_party_form_url', $data) ? $data['third_party_form_url'] : $type?->third_party_form_url;
         $pdfPath = ! empty($data['remove_third_party_pdf']) ? null : $type?->third_party_pdf_path;
         if ($provider === 'third_party' && $url && ($pdfPath || $request->hasFile('third_party_pdf'))) {
@@ -935,7 +1023,7 @@ class FacultyController extends Controller
             'staff_provided' => $provider === 'staff',
             'third_party_count' => $data['third_party_count'] ?? $type?->third_party_count ?? 1,
             'third_party_reminder_days' => $data['third_party_reminder_days'] ?? $type?->third_party_reminder_days ?? 1,
-            'third_party_method' => $data['third_party_method'] ?? $type?->third_party_method ?? 'upload',
+            'third_party_method' => $method,
             'third_party_form_url' => $url,
             'third_party_pdf_path' => $pdfPath,
         ];

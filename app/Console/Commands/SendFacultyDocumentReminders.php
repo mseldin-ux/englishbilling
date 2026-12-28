@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Faculty\DocumentProgress;
 use App\Faculty\FacultyDocumentNotifications;
+use App\Faculty\OnboardingSettings;
 use App\Faculty\ThirdPartyRequests;
 use App\Models\Faculty;
 use App\Models\FacultyAssignmentDocument;
@@ -30,6 +31,9 @@ class SendFacultyDocumentReminders extends Command
                         ->filter(fn ($case) => $case->workflowRun?->status === 'active')
                         ->sortByDesc('id')->first();
                     if ($case === null) {
+                        continue;
+                    }
+                    if ($case->referral !== null && ! in_array($case->referral->status, ['collecting', 'corrections'], true)) {
                         continue;
                     }
                     $assignments = $faculty->setAssignments->where('case_id', $case->id);
@@ -76,13 +80,18 @@ class SendFacultyDocumentReminders extends Command
                         continue;
                     }
                     $active = $request->invitations->whereNull('revoked_at');
-                    if ($active->whereNotNull('submitted_at')->where('reopened', false)->count() >= $request->required_count) {
+                    $referral = $request->documentCase->referral;
+                    if ($referral !== null && ! in_array($referral->status, ['collecting', 'corrections'], true)) {
                         continue;
                     }
+                    if ($referral === null && $active->whereNotNull('submitted_at')->where('reopened', false)->count() >= $request->required_count) {
+                        continue;
+                    }
+                    $reminderDays = $referral === null ? $request->reminder_days : (int) OnboardingSettings::get()['reminder_days'];
                     foreach ($active as $invitation) {
                         if (($invitation->submitted_at !== null && ! $invitation->reopened)
                             || ($invitation->last_sent_at !== null
-                                && $invitation->last_sent_at->addDays($request->reminder_days)->isFuture())) {
+                                && $invitation->last_sent_at->addDays($reminderDays)->isFuture())) {
                             continue;
                         }
                         if (app(ThirdPartyRequests::class)->send($invitation)) {

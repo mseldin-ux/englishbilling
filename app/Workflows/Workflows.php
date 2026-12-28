@@ -2,9 +2,12 @@
 
 namespace App\Workflows;
 
+use App\Faculty\DirectoryOnboardingTransfer;
 use App\Jobs\AdvanceWorkflow;
 use App\Models\CourseCompletionInvitation;
+use App\Models\Faculty;
 use App\Models\FacultyDocumentCase;
+use App\Models\FacultyReferral;
 use App\Models\User;
 use App\Models\WorkflowEvent;
 use App\Models\WorkflowRun;
@@ -136,6 +139,7 @@ class Workflows
             if ($locked->status !== 'completed') {
                 return;
             }
+            self::assertOnboardingNotCompleted($locked);
             WorkflowStep::where('workflow_run_id', $locked->id)->update([
                 'status' => 'upcoming', 'attempts' => 0, 'available_at' => null, 'reached_at' => null,
                 'recipients' => null, 'subject' => null, 'body' => null, 'data' => null, 'error' => null,
@@ -173,15 +177,11 @@ class Workflows
                 break;
             }
             if ($blocking === null) {
-                if (WorkflowRun::whereKey($run->id)->where('status', 'active')
-                    ->update(['status' => 'completed', 'completed_at' => now(), 'current_step' => null, 'updated_at' => now()]) > 0) {
-                    self::event($run, null, 'finished', null);
-                    // Follow-on workflows listen for "{key}.completed" on the same record.
-                    self::trigger(self::completedTrigger($run->workflow), $run->subject_id);
-                }
+                self::finish($run);
 
                 return;
             }
+
             if ($run->current_step !== $blocking->step) {
                 $run->forceFill(['current_step' => $blocking->step])->save();
             }
@@ -201,6 +201,34 @@ class Workflows
                 return;
             }
         }
+    }
+
+    private static function finish(WorkflowRun $run): void
+    {
+        if ($run->subject_type !== FacultyDocumentCase::SUBJECT_TYPE
+            || ! FacultyDocumentCase::whereKey($run->subject_id)->whereHas('referral')->exists()) {
+            if (WorkflowRun::whereKey($run->id)->where('status', 'active')
+                ->update(['status' => 'completed', 'completed_at' => now(), 'current_step' => null, 'updated_at' => now()]) > 0) {
+                self::event($run, null, 'finished', null);
+                self::trigger(self::completedTrigger($run->workflow), $run->subject_id);
+            }
+
+            return;
+        }
+        DB::transaction(function () use ($run) {
+            $case = FacultyDocumentCase::findOrFail($run->subject_id);
+            $faculty = Faculty::whereKey($case->faculty_id)->lockForUpdate()->firstOrFail();
+            $referral = FacultyReferral::where('case_id', $case->id)->lockForUpdate()->firstOrFail();
+            $locked = WorkflowRun::whereKey($run->id)->lockForUpdate()->firstOrFail();
+            if ($locked->status !== 'active' || $locked->steps()->whereNotIn('status', WorkflowStep::FINISHED)->exists()
+                || $referral->status !== 'approved') {
+                return;
+            }
+            app(DirectoryOnboardingTransfer::class)->transfer($referral, $faculty);
+            $locked->forceFill(['status' => 'completed', 'completed_at' => now(), 'current_step' => null])->save();
+            self::event($locked, null, 'finished', null);
+            self::trigger(self::completedTrigger($locked->workflow), $locked->subject_id);
+        }, 3);
     }
 
     private static function due(WorkflowStep $step, Step $handler): bool
@@ -466,7 +494,10 @@ class Workflows
         if ($target === null || $run->status === 'cancelled') {
             throw ValidationException::withMessages(['step' => 'That stage cannot be reopened.']);
         }
+
         DB::transaction(function () use ($run, $target, $note, $user) {
+            $run = WorkflowRun::whereKey($run->id)->lockForUpdate()->firstOrFail();
+            self::assertOnboardingNotCompleted($run);
             WorkflowStep::where('workflow_run_id', $run->id)->where('position', '>=', $target->position)->update([
                 'status' => 'upcoming', 'attempts' => 0, 'available_at' => null, 'reached_at' => null, 'recipients' => null,
                 'subject' => null, 'body' => null, 'data' => null, 'error' => null, 'completed_at' => null, 'completed_by' => null,
@@ -478,9 +509,21 @@ class Workflows
         self::advance($run->id, $user);
     }
 
+    private static function assertOnboardingNotCompleted(WorkflowRun $run): void
+    {
+        if ($run->status === 'completed' && $run->subject_type === FacultyDocumentCase::SUBJECT_TYPE
+            && FacultyDocumentCase::whereKey($run->subject_id)->whereHas('referral')->exists()) {
+            throw ValidationException::withMessages(['run' => 'Completed faculty onboarding cannot be reopened. Start a new workflow instead.']);
+        }
+    }
+
     /** Admin: marks an unfinished stage as skipped so the run can continue. */
     public static function skip(WorkflowStep $step, string $note, User $user): void
     {
+        if ($step->run->subject_type === FacultyDocumentCase::SUBJECT_TYPE
+            && FacultyDocumentCase::whereKey($step->run->subject_id)->whereHas('referral')->exists()) {
+            throw ValidationException::withMessages(['step' => 'Faculty onboarding requires Records approval and cannot be skipped.']);
+        }
         if (in_array($step->status, [...WorkflowStep::FINISHED, 'sending'], true) || $step->run->status === 'cancelled') {
             throw ValidationException::withMessages(['step' => 'That stage cannot be skipped now.']);
         }

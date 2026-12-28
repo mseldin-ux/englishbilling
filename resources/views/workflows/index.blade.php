@@ -4,7 +4,7 @@
 <h2>Workflows</h2>
 <p><a href="{{ route('workflows.tasks') }}">My tasks ({{ $taskCount }})</a>
     @if(auth()->user()->is_admin) | <a href="{{ route('workflows.settings.edit') }}">Workflow Settings</a>@endif
-    | <a href="{{ route('templates.index') }}">Email Templates</a></p>
+    @if(auth()->user()->canUseRecordsWorkspace()) | <a href="{{ route('templates.index') }}">Email Templates</a>@endif</p>
 <table class="forms-table">
     <thead><tr><th>Workflow</th>@foreach(\App\Models\WorkflowRun::STATUSES as $label)<th>{{ $label }}</th>@endforeach<th></th></tr></thead>
     <tbody>

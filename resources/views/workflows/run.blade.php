@@ -6,6 +6,8 @@
     $isAdmin = auth()->user()->is_admin;
     $open = in_array($run->status, ['active', 'paused'], true);
     $faculty = $run->workflow === 'faculty-documents' ? $run->facultyDocumentCase?->faculty : null;
+    $completedOnboarding = $run->workflow === 'faculty-documents' && $run->status === 'completed'
+        && $run->facultyDocumentCase?->referral !== null;
     $subjectName = $run->student?->displayName() ?? $faculty?->displayName() ?? '(no learner)';
     $subjectLabel = $faculty ? 'Faculty member' : 'Adult Learner';
     $answer = function ($field, $value) {
@@ -202,6 +204,7 @@
             </form></details>
     @endif
     @if($isAdmin && $run->status !== 'cancelled')
+        @unless($completedOnboarding)
         <details><summary>Send back to an earlier stage (admin)</summary>
             <p class="hint">The chosen stage and every stage after it are reopened. Emails in those stages are sent again when reached.</p>
             <form method="post" action="{{ route('workflows.runs.send-back', $run) }}" onsubmit="return confirm('Reopen this stage and every stage after it?')">
@@ -215,6 +218,9 @@
                 </select></label>
                 <label>Reason <input type="text" name="note" required maxlength="2000" size="50"></label> <button>Send back</button>
             </form></details>
+            @else
+                <p>Completed onboarding cannot be reopened. Start a new workflow if changes are needed.</p>
+            @endunless
         @if($open)
             <details><summary>Cancel this workflow (admin)</summary>
                 <form method="post" action="{{ route('workflows.runs.cancel', $run) }}" onsubmit="return confirm('Cancel this workflow? This cannot be undone.')">

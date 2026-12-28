@@ -27,11 +27,12 @@ class FacultyDocumentUploadStore
         ?string $replaceGroupId = null,
         ?int $reviewedBy = null,
         ?int $caseId = null,
+        ?array $credential = null,
     ): array {
         $storedPaths = [];
 
         try {
-            return DB::transaction(function () use ($faculty, $type, $files, $replaceGroupId, $reviewedBy, $caseId, &$storedPaths) {
+            return DB::transaction(function () use ($faculty, $type, $files, $replaceGroupId, $reviewedBy, $caseId, $credential, &$storedPaths) {
                 $uploads = [];
                 foreach ($files as $file) {
                     $mimeType = $file->getMimeType() ?: 'application/octet-stream';
@@ -58,6 +59,7 @@ class FacultyDocumentUploadStore
 
                     $uploads[] = $faculty->uploads()->create([
                         'document_type_id' => $type->id,
+                        'case_id' => $caseId,
                         'file_group_id' => $replaceGroupId === 'legacy'
                             ? null
                             : ($replaceGroupId ?? (string) Str::uuid()),
@@ -68,6 +70,7 @@ class FacultyDocumentUploadStore
                         'uploaded_at' => now(),
                         'reviewed_at' => $reviewedBy === null ? null : now(),
                         'reviewed_by' => $reviewedBy,
+                        ...($credential ?? []),
                     ]);
                 }
 

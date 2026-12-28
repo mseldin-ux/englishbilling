@@ -10,12 +10,14 @@ class RequireUserAccess
     public function handle(Request $request, Closure $next)
     {
         $user = $request->user();
-        $allowed = $request->routeIs('faculty.*')
+        $allowed = $request->routeIs('faculty-referrals.*')
+            ? ($user->canManageFacultyDocuments() || $user->canUseEducationWorkspace())
+            : ($request->routeIs('faculty.*')
             ? $user->canManageFacultyDocuments()
-            : ($user->canAccessBilling() || $request->routeIs('home', 'logout', 'session.status', 'session.activity')
+            : ($user->canAccessBilling() || $request->routeIs('home', 'logout', 'session.status', 'session.activity', 'faculty-directory.*')
                 || ($user->canUseEducationWorkspace() && $request->routeIs('education.*', 'workflows.*'))
                 || (! $user->canUseEducationWorkspace() && $request->routeIs('forms.*'))
-                || ($user->canUseRecordsWorkspace() && $request->routeIs('workspace.*', 'templates.*', 'workflows.*')));
+                || ($user->canUseRecordsWorkspace() && $request->routeIs('workspace.*', 'templates.*', 'workflows.*'))));
         if (! $allowed) {
             abort(403, $user->canUseEducationWorkspace()
                 ? 'Your user level only allows access to the education workspace and workflows.'

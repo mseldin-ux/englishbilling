@@ -10,7 +10,14 @@ use App\Http\Controllers\EducationController;
 use App\Http\Controllers\EmailTemplateController;
 use App\Http\Controllers\EnrollmentController;
 use App\Http\Controllers\FacultyController;
+use App\Http\Controllers\FacultyDirectoryController;
+use App\Http\Controllers\FacultyOnboardingFormController;
+use App\Http\Controllers\FacultyOnboardingReviewController;
+use App\Http\Controllers\FacultyOnboardingSettingsController;
+use App\Http\Controllers\FacultyOnboardingSetupController;
 use App\Http\Controllers\FacultyPortalController;
+use App\Http\Controllers\FacultyReferralController;
+use App\Http\Controllers\FacultySetReplacementController;
 use App\Http\Controllers\FacultyThirdPartyController;
 use App\Http\Controllers\FacultyThirdPartyPortalController;
 use App\Http\Controllers\FinalGradesController;
@@ -48,10 +55,15 @@ Route::middleware([SecureFacultyPortal::class, 'throttle:30,1'])->group(function
     Route::get('/faculty-documents/{token}', [FacultyPortalController::class, 'show'])->name('faculty.portal.show');
     Route::post('/faculty-documents/{token}/{type}', [FacultyPortalController::class, 'store'])
         ->whereNumber('type')->name('faculty.portal.upload');
+    Route::post('/faculty-documents/{token}/onboarding/{type}', [FacultyOnboardingFormController::class, 'store'])
+        ->whereNumber('type')->name('faculty.portal.onboarding-form');
+    Route::get('/faculty-documents/{token}/onboarding-download/{kind}', [FacultyOnboardingSetupController::class, 'download'])
+        ->name('faculty.portal.onboarding-download');
     Route::post('/faculty-documents/{token}/requests/{thirdPartyRequest}/invitations', [FacultyThirdPartyController::class, 'addFromFaculty'])->name('faculty.third-party.invite');
     Route::post('/faculty-documents/{token}/invitations/{invitation}/replace', [FacultyThirdPartyController::class, 'replaceFromFaculty'])->name('faculty.third-party.replace');
     Route::get('/faculty-third-party/{token}', [FacultyThirdPartyPortalController::class, 'show'])->name('faculty.third-party.portal');
     Route::post('/faculty-third-party/{token}', [FacultyThirdPartyPortalController::class, 'store'])->name('faculty.third-party.submit');
+    Route::post('/faculty-third-party/{token}/draft', [FacultyThirdPartyPortalController::class, 'saveDraft'])->name('faculty.third-party.draft');
 });
 
 Route::middleware(['auth', 'user-access', 'staff-session'])->group(function () {
@@ -76,6 +88,20 @@ Route::middleware(['auth', 'user-access', 'staff-session'])->group(function () {
         return view('home', ['counts' => $counts]);
     })->name('home');
     Route::post('/logout', [SessionController::class, 'destroy'])->name('logout');
+    Route::get('/faculty-directory', [FacultyDirectoryController::class, 'index'])->name('faculty-directory.index');
+    Route::get('/faculty-directory/create', [FacultyDirectoryController::class, 'create'])->name('faculty-directory.create');
+    Route::post('/faculty-directory', [FacultyDirectoryController::class, 'store'])->name('faculty-directory.store');
+    Route::get('/faculty-directory/reviews', [FacultyDirectoryController::class, 'reviews'])->name('faculty-directory.reviews');
+    Route::get('/faculty-directory/reviews/{source}', [FacultyDirectoryController::class, 'review'])->name('faculty-directory.review');
+    Route::post('/faculty-directory/reviews/{source}', [FacultyDirectoryController::class, 'resolve'])->name('faculty-directory.resolve');
+    Route::post('/faculty-directory/{id}/restore', [FacultyDirectoryController::class, 'restore'])->name('faculty-directory.restore');
+    Route::get('/faculty-directory/{person}/edit', [FacultyDirectoryController::class, 'edit'])->name('faculty-directory.edit');
+    Route::put('/faculty-directory/{person}', [FacultyDirectoryController::class, 'update'])->name('faculty-directory.update');
+    Route::delete('/faculty-directory/{person}', [FacultyDirectoryController::class, 'destroy'])->name('faculty-directory.destroy');
+    Route::post('/faculty-directory/{person}/details', [FacultyDirectoryController::class, 'storeDetail'])->name('faculty-directory.details.store');
+    Route::put('/faculty-directory/{person}/details/{detail}', [FacultyDirectoryController::class, 'updateDetail'])->name('faculty-directory.details.update');
+    Route::delete('/faculty-directory/{person}/details/{detail}', [FacultyDirectoryController::class, 'destroyDetail'])->name('faculty-directory.details.destroy');
+    Route::post('/faculty-directory/{person}/details/{id}/restore', [FacultyDirectoryController::class, 'restoreDetail'])->name('faculty-directory.details.restore');
     Route::get('/education', [EducationController::class, 'index'])->name('education.index');
     Route::get('/education/{student}/edit', [EducationController::class, 'edit'])->name('education.edit');
     Route::patch('/education/{student}', [EducationController::class, 'update'])->middleware('student-lock')->name('education.update');
@@ -103,6 +129,17 @@ Route::middleware(['auth', 'user-access', 'staff-session'])->group(function () {
     Route::get('/records/{student}/edit', [RecordsController::class, 'edit'])->name('workspace.edit');
     Route::post('/records/{student}/claim', [RecordsController::class, 'claim'])->name('workspace.claim');
     Route::get('/records/faculty', [FacultyController::class, 'index'])->name('faculty.index');
+    Route::get('/faculty-referrals', [FacultyReferralController::class, 'index'])->name('faculty-referrals.index');
+    Route::get('/faculty-referrals/create', [FacultyReferralController::class, 'create'])->name('faculty-referrals.create');
+    Route::post('/faculty-referrals', [FacultyReferralController::class, 'store'])->name('faculty-referrals.store');
+    Route::post('/faculty-referrals/{referral}/setup', [FacultyOnboardingSetupController::class, 'store'])->name('faculty-referrals.setup');
+    Route::post('/faculty-referrals/{referral}/approve', [FacultyOnboardingReviewController::class, 'approve'])->name('faculty-referrals.approve');
+    Route::post('/faculty-referrals/{referral}/corrections', [FacultyOnboardingReviewController::class, 'requestCorrection'])->name('faculty-referrals.corrections');
+    Route::get('/faculty-referrals/{referral}/archive', [FacultyOnboardingReviewController::class, 'archive'])->name('faculty-referrals.archive');
+    Route::get('/faculty-referrals/{referral}', [FacultyReferralController::class, 'show'])->name('faculty-referrals.show');
+    Route::get('/faculty-referrals/{referral}/attachments/{attachment}', [FacultyReferralController::class, 'download'])->name('faculty-referrals.download');
+    Route::get('/faculty-referrals/{referral}/documents/{upload}', [FacultyReferralController::class, 'downloadDocument'])->name('faculty-referrals.documents.download');
+    Route::get('/faculty-referrals/{referral}/contract', [FacultyReferralController::class, 'downloadContract'])->name('faculty-referrals.contract.download');
     Route::post('/records/faculty', [FacultyController::class, 'store'])->name('faculty.store');
     Route::get('/forms/faculty-documents/create', [FacultyController::class, 'createFromForms'])->name('faculty.forms.create');
     Route::post('/forms/faculty-documents', [FacultyController::class, 'storeFromForms'])->name('faculty.forms.store');
@@ -118,6 +155,7 @@ Route::middleware(['auth', 'user-access', 'staff-session'])->group(function () {
     Route::get('/records/faculty/{faculty}', [FacultyController::class, 'show'])->name('faculty.show');
     Route::patch('/records/faculty/{faculty}', [FacultyController::class, 'update'])->name('faculty.update');
     Route::post('/records/faculty/{faculty}/assignments', [FacultyController::class, 'assignSet'])->name('faculty.assignments.store');
+    Route::post('/records/faculty/{faculty}/assignments/{assignment}/replace', [FacultySetReplacementController::class, 'store'])->name('faculty.assignments.replace');
     Route::patch('/records/faculty/{faculty}/assignments/{assignment}', [FacultyController::class, 'updateAssignment'])->name('faculty.assignments.update');
     Route::delete('/records/faculty/{faculty}/assignments/{assignment}', [FacultyController::class, 'removeSet'])->name('faculty.assignments.destroy');
     Route::post('/records/faculty/{faculty}/upload-link', [FacultyController::class, 'issueLink'])->name('faculty.upload-link.issue');
@@ -126,8 +164,6 @@ Route::middleware(['auth', 'user-access', 'staff-session'])->group(function () {
     Route::post('/records/faculty/{faculty}/uploads/{upload}/review', [FacultyController::class, 'reviewUpload'])->name('faculty.uploads.review');
     Route::get('/records/faculty/{faculty}/uploads/{upload}', [FacultyController::class, 'downloadUpload'])->name('faculty.uploads.download');
     Route::get('/records/faculty/{faculty}/assignments/{assignment}/download', [FacultyController::class, 'downloadSet'])->name('faculty.assignments.download');
-    Route::post('/records/faculty/{faculty}/third-party/{thirdPartyRequest}/invitations', [FacultyThirdPartyController::class, 'addFromStaff'])->name('faculty.third-party.staff-invite');
-    Route::post('/records/faculty/{faculty}/third-party/invitations/{invitation}/replace', [FacultyThirdPartyController::class, 'replaceFromStaff'])->name('faculty.third-party.staff-replace');
     Route::post('/records/faculty/{faculty}/third-party/invitations/{invitation}/reopen', [FacultyThirdPartyController::class, 'reopen'])->name('faculty.third-party.reopen');
     Route::patch('/records/{student}/status-history/{event}', [StudentHistoryController::class, 'update'])->whereNumber('event')->middleware('student-lock')->name('workspace.status-history.update');
     Route::delete('/records/{student}/status-history/{event}', [StudentHistoryController::class, 'destroy'])->whereNumber('event')->middleware('student-lock')->name('workspace.status-history.destroy');
@@ -156,6 +192,8 @@ Route::middleware(['auth', 'user-access', 'staff-session'])->group(function () {
     Route::get('/workflows/steps/{step}/files/{field}', [WorkflowController::class, 'file'])->whereNumber('step')->name('workflows.steps.file');
     Route::get('/admin/workflow-settings', [WorkflowSettingsController::class, 'edit'])->middleware('admin')->name('workflows.settings.edit');
     Route::put('/admin/workflow-settings', [WorkflowSettingsController::class, 'update'])->middleware('admin')->name('workflows.settings.update');
+    Route::put('/admin/workflow-settings/faculty-onboarding', [FacultyOnboardingSettingsController::class, 'update'])->middleware('admin')->name('workflows.settings.faculty-onboarding.update');
+    Route::get('/admin/workflow-settings/faculty-onboarding/w9', [FacultyOnboardingSettingsController::class, 'downloadW9'])->middleware('admin')->name('workflows.settings.faculty-onboarding.w9');
     Route::get('/workflows/{workflow}', [WorkflowController::class, 'show'])->where('workflow', '[a-z0-9-]+')->name('workflows.show');
     Route::get('/email-templates', [EmailTemplateController::class, 'index'])->name('templates.index');
     Route::resource('invoice-templates', InvoiceTemplateController::class)->except('show');

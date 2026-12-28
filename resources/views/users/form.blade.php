@@ -20,6 +20,7 @@
     </label>
     <p>Senior Staff can use billing and reports and manage invoice templates. Billing Staff (No Reports) can use billing but not reports or global payment-plan templates.
         The Records level can view, search, copy, create, and edit only the approved student records fields, and use forms and workflows.
+        The Education level can search and view student records, but can edit only practicum information and visits.
         The Forms level can only view, create, and edit forms.
         Admins have full access, including user management and lock recovery.</p>
     <button type="submit">Save</button>

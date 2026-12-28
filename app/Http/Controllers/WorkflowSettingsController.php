@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Faculty\OnboardingSettings;
 use App\Models\Program;
 use App\Workflows\AcceptsInput;
 use App\Workflows\EmailStep;
@@ -42,7 +43,8 @@ class WorkflowSettingsController extends Controller
 
         return view('workflows.settings', ['definitions' => Settings::DEFINITIONS, 'values' => $values,
             'programs' => Program::whereNull('certificate_program_id')->orderBy('programdesc')->get(['id', 'programdesc', 'shortname', 'type', 'director_team_email', 'course_completion_survey_url', 'employer_survey_url', 'employment_form_url']),
-            'stages' => $stages, 'notifications' => $notifications, 'workflows' => Workflows::all()]);
+            'stages' => $stages, 'notifications' => $notifications, 'workflows' => Workflows::all(),
+            'facultyOnboarding' => OnboardingSettings::get()]);
     }
 
     public function update(Request $request)

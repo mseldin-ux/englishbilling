@@ -7,8 +7,10 @@ use App\Models\Student;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\Mailer\Envelope;
 use Symfony\Component\Mailer\Exception\TransportException;
 use Symfony\Component\Mailer\SentMessage;
@@ -245,11 +247,65 @@ class UtilitiesTest extends TestCase
 
     public function test_transport_failure_is_shown_and_the_form_is_preserved_without_leaking_diagnostics(): void
     {
-        Mail::shouldReceive('raw')->once()->andThrow(new TransportException('Authentication failed: private diagnostic'));
+        $exception = new TransportException('Failed to authenticate: private diagnostic; got code "535"');
+        Mail::shouldReceive('raw')->once()->andThrow($exception);
+        $reference = null;
+        Log::shouldReceive('error')->once()->withArgs(function ($message, $context) use ($exception, &$reference) {
+            $reference = $context['reference'];
+
+            return $message === 'Mail connection test failed.' && $context['exception'] === $exception;
+        });
+        $this->actingAs(User::factory()->create(['is_admin' => true]));
+        $response = $this->from('/utilities')->followingRedirects()->post('/utilities/mail', $this->message())
+            ->assertOk()->assertSee('mail connection test failed')
+            ->assertSee('SMTP authentication was rejected')->assertSee('SMTP response code: 535')
+            ->assertSee('Connection test')->assertDontSee('private diagnostic');
+        $this->assertNotNull($reference);
+        $response->assertSee($reference);
+    }
+
+    #[DataProvider('transportFailures')]
+    public function test_mail_test_reports_actionable_transport_failures(string $error, string $hint): void
+    {
+        Mail::shouldReceive('raw')->once()->andThrow(new TransportException($error));
         $this->actingAs(User::factory()->create(['is_admin' => true]));
         $this->from('/utilities')->followingRedirects()->post('/utilities/mail', $this->message())
-            ->assertOk()->assertSee('mail connection test failed')
-            ->assertSee('Connection test')->assertDontSee('private diagnostic');
+            ->assertOk()->assertSee($hint);
+    }
+
+    public static function transportFailures(): array
+    {
+        return [
+            'dns' => ['php_network_getaddresses: getaddrinfo failed', 'hostname could not be resolved'],
+            'timeout' => ['Connection timed out', 'connection timed out'],
+            'refused' => ['Connection refused', 'connection was refused'],
+            'tls' => ['Unable to connect with STARTTLS', 'TLS connection failed'],
+            'provider' => ['Expected response code "250" but got code "550"', 'SMTP response code: 550'],
+        ];
+    }
+
+    public function test_smtp_configuration_does_not_expose_mail_url_or_credentials(): void
+    {
+        config(['mail.default' => 'smtp', 'mail.mailers.smtp.host' => 'smtp.example.org',
+            'mail.mailers.smtp.port' => 587, 'mail.mailers.smtp.scheme' => null,
+            'mail.mailers.smtp.password' => 'private-password', 'mail.mailers.smtp.url' => null]);
+        $this->actingAs(User::factory()->create(['is_admin' => true]));
+        $this->get('/utilities')->assertOk()->assertSee('smtp.example.org')->assertSee('587')
+            ->assertSee('automatic')->assertDontSee('private-password');
+        config(['mail.mailers.smtp.url' => 'smtp://private-user:private-password@other.example.org:587']);
+        $this->get('/utilities')->assertOk()->assertSee('mail URL is configured')
+            ->assertDontSee('private-user')->assertDontSee('private-password')->assertDontSee('other.example.org');
+        config(['mail.mailers.smtp.url' => null, 'mail.mailers.smtp.host' => 'smtp://private-user:private-password@example.org']);
+        $this->get('/utilities')->assertOk()->assertSee('invalid or unset')->assertDontSee('private-password');
+    }
+
+    public function test_invalid_mail_transport_is_reported_without_exposing_its_details(): void
+    {
+        config(['mail.default' => 'bad', 'mail.mailers.bad.transport' => 'private-invalid-transport']);
+        $this->actingAs(User::factory()->create(['is_admin' => true]));
+        $this->from('/utilities')->followingRedirects()->post('/utilities/mail', $this->message())
+            ->assertOk()->assertSee('mail configuration or transport is invalid')
+            ->assertDontSee('Unsupported mail transport');
     }
 
     public function test_log_transport_does_not_claim_to_have_delivered_email(): void

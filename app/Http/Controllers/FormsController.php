@@ -113,7 +113,8 @@ class FormsController extends Controller
         $creates = [GraduationInitiation::TITLE => route('forms.create', GraduationInitiation::TYPE),
             FinalGrades::TITLE => route('forms.grades.create')];
         if ($request->user()->canManageFacultyDocuments()) {
-            $creates['Faculty Document Request'] = route('faculty.forms.create');
+            $creates['Faculty Document Request (legacy; not onboarding)'] = route('faculty.forms.create');
+            $creates['Faculty Referral'] = route('faculty-referrals.create');
         }
 
         $facultyRecommendations = null;

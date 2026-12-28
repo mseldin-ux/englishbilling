@@ -30,6 +30,11 @@ class FacultyDocumentCase extends Model
         return $this->hasMany(FacultyThirdPartyRequest::class, 'case_id');
     }
 
+    public function referral(): HasOne
+    {
+        return $this->hasOne(FacultyReferral::class, 'case_id');
+    }
+
     public function workflowRun(): HasOne
     {
         return $this->hasOne(WorkflowRun::class, 'subject_id')

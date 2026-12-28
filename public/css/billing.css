@@ -39,6 +39,51 @@ fieldset { margin: 1rem 0; padding: 1rem; border: 1px solid #aaa; min-width: 0; 
 legend { font-weight: bold; }
 label { font-size: 13px; font-weight: bold; }
 input, textarea, select { font: inherit; box-sizing: border-box; border: 1px solid #999; border-radius: 3px; }
+.faculty-info { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; }
+.faculty-info label { flex: 1 1 12rem; margin: 0; }
+.faculty-info input:not([type=checkbox]) { width: 100%; }
+.faculty-set { border: 1px solid #ccd3d9; border-radius: 5px; padding: 1rem; margin: 1rem 0; }
+.faculty-set-current { border-left: 5px solid #26764a; background: #f5faf7; }
+.faculty-set h4 { margin: .2rem 0; font-size: 1.15rem; }
+.faculty-set-label { margin: 0; color: #355a46; font-size: .85rem; font-weight: bold; text-transform: uppercase; }
+.faculty-replace { margin: .75rem 0; }
+.faculty-replace summary { display: inline-block; cursor: pointer; border: 1px solid #777; border-radius: 3px; background: #fff; padding: .4rem .8rem; }
+.faculty-portal { max-width: 1000px; padding: 1.5rem; }
+.faculty-portal-header { padding: 0 0 1rem; margin-bottom: 1rem; }
+.faculty-portal-header h1 { margin: .2rem 0; }
+.faculty-portal-notice { padding: .75rem 1rem; margin: 1rem 0; border: 1px solid #aac5b4; border-radius: 5px; background: #f5faf7; }
+.faculty-portal-corrections { border-color: #c99a45; background: #fff9ed; }
+.faculty-portal-notice h2 { margin: 0; font-size: 1.1rem; }
+.faculty-portal .faculty-set h2 { margin: .2rem 0; }
+.faculty-portal-document { margin: 1rem 0; padding: 1rem; border: 1px solid #d5dfd9; border-radius: 5px; background: #fff; }
+.faculty-portal-document-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
+.faculty-portal-document-heading h3 { margin: 0; }
+.faculty-portal-badge { padding: .15rem .6rem; border-radius: 1rem; background: #e9f1eb; font-size: .85rem; font-weight: bold; }
+.faculty-portal-files { padding-left: 1.3rem; }
+.faculty-portal-files li { margin: .7rem 0; overflow-wrap: anywhere; }
+.faculty-portal details { margin: .5rem 0; }
+.faculty-portal summary { cursor: pointer; color: #0056b3; }
+.faculty-credential-fields { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
+.faculty-credential-fields label { flex: 1 1 12rem; }
+.faculty-credential-fields input:not([type=checkbox]) { width: 100%; }
+.faculty-credential-details { font-size: .9em; margin: .25rem 0; overflow-wrap: anywhere; }
+.faculty-recommender [role=alert] { border-color: #a00; background: #fff7f7; }
+.faculty-recommender .faculty-set h2 { margin: 0; font-size: 1.25rem; }
+.faculty-recommender-identity { display: flex; flex-wrap: wrap; gap: 0 1rem; }
+.faculty-recommender-identity label { flex: 1 1 16rem; }
+.faculty-recommender-identity input:not([type=checkbox]) { width: 100%; }
+.faculty-recommender-area { background: #fff; border-color: #d5dfd9; border-radius: 5px; }
+.faculty-recommender-choices { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; }
+.faculty-recommender-choices label { display: inline-flex; align-items: center; gap: .4rem; margin: .25rem 0; }
+.faculty-recommender-choices input[type=radio] { display: inline-block; width: auto; margin: 0; }
+.faculty-recommender-confirm { display: flex; align-items: baseline; gap: .5rem; }
+.faculty-recommender-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.faculty-directory-filter, .faculty-directory-grid { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem 1rem; }
+.faculty-directory-filter label, .faculty-directory-grid label { flex: 1 1 14rem; }
+.faculty-directory-filter input, .faculty-directory-grid input:not([type=checkbox]) { width: 100%; }
+.faculty-directory-choices { display: flex; flex-wrap: wrap; gap: .3rem 1rem; }
+.faculty-directory-choices label { flex: 1 1 13rem; margin: .25rem 0; }
+.faculty-directory-detail { margin: .75rem 0; padding: .5rem; border: 1px solid #ccd3d9; }
 textarea, select { display: block; width: 100%; padding: .35rem; }
 .student-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1rem; }
 .field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .3rem 1rem; }

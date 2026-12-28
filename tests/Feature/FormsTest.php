@@ -90,6 +90,7 @@ class FormsTest extends TestCase
         foreach (Route::getRoutes() as $route) {
             $name = $route->getName() ?? '';
             if (! in_array('user-access', $route->gatherMiddleware(), true) || str_starts_with($name, 'forms.')
+                || str_starts_with($name, 'faculty-directory.')
                 || in_array($name, ['home', 'logout', 'session.status', 'session.activity'], true)) {
                 continue;
             }

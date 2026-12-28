@@ -103,6 +103,37 @@ class FacultyDocumentTrackingTest extends TestCase
         $this->assertStringContainsString('Faculty CV', $mail->render());
     }
 
+    public function test_replacing_a_legacy_set_keeps_uploaded_files_and_existing_extra_sets(): void
+    {
+        $oldType = FacultyDocumentType::create(['name' => 'Original CV']);
+        $newType = FacultyDocumentType::create(['name' => 'New credential']);
+        $extraType = FacultyDocumentType::create(['name' => 'Additional record']);
+        $oldSet = $this->set('Original set', [$oldType]);
+        $newSet = $this->set('Replacement set', [$newType]);
+        $extraSet = $this->set('Additional set', [$extraType]);
+        $faculty = $this->createFaculty('Replacement');
+        $this->assign($faculty, $oldSet);
+        $this->assign($faculty, $extraSet);
+        $assignment = $faculty->setAssignments()->where('set_id', $oldSet->id)->firstOrFail();
+        $token = $faculty->fresh()->uploadToken();
+        auth()->logout();
+        $this->post(route('faculty.portal.upload', [$token, $oldType]), ['document' => $this->pdf('original.pdf')])
+            ->assertRedirect();
+        $upload = $faculty->uploads()->firstOrFail();
+        $this->actingAs($this->recordsUser)->withCookie(config('session.cookie'), str_repeat('r', 40));
+        config(['mail.default' => 'array']);
+        Mail::swap(Mail::getFacadeRoot()->manager);
+        $this->post(route('faculty.assignments.replace', [$faculty, $assignment]), [
+            'set_id' => $newSet->id, 'due_date' => today()->addDays(20)->toDateString(),
+        ])->assertSessionHasNoErrors();
+        $this->assertSame($newSet->id, $assignment->fresh()->set_id);
+        $this->assertDatabaseHas('faculty_set_assignments', ['faculty_id' => $faculty->id, 'set_id' => $extraSet->id]);
+        $this->assertDatabaseHas('faculty_document_uploads', ['id' => $upload->id]);
+        $this->get(route('faculty.show', $faculty))->assertOk()->assertSee('Replacement set')
+            ->assertSee('Additional set')->assertSee('original.pdf');
+        $this->get(route('faculty.uploads.download', [$faculty, $upload]))->assertDownload('original.pdf');
+    }
+
     public function test_education_users_cannot_use_the_faculty_creation_workflow(): void
     {
         $this->actingAs(User::factory()->create(['access_level' => 'education']));

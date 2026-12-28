@@ -11,12 +11,13 @@ class FacultyThirdPartyInvitation extends Model
 {
     protected $guarded = ['id'];
 
-    protected $hidden = ['token_hash', 'token_encrypted'];
+    protected $hidden = ['token_hash', 'token_encrypted', 'draft_data'];
 
     protected function casts(): array
     {
         return ['expires_at' => 'immutable_datetime', 'revoked_at' => 'immutable_datetime',
-            'last_sent_at' => 'immutable_datetime', 'submitted_at' => 'immutable_datetime', 'reopened' => 'boolean'];
+            'last_sent_at' => 'immutable_datetime', 'submitted_at' => 'immutable_datetime', 'reopened' => 'boolean',
+            'draft_data' => 'array'];
     }
 
     public function thirdPartyRequest(): BelongsTo

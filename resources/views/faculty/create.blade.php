@@ -2,7 +2,7 @@
 @section('content')
 <div class="form-page">
     <h2>Faculty Document Request</h2>
-    <p class="hint">Creates a faculty record, assigns a document set, and emails an upload link for faculty-provided documents.</p>
+    <p class="hint">Creates a faculty record, assigns a document set, and emails a secure link. The selected set must include the online recommendation type if you want the faculty member to invite recommenders from that page.</p>
     @if($sets->isNotEmpty())
         <form method="post" action="{{ route('faculty.forms.store') }}">
             @csrf
@@ -17,7 +17,7 @@
                     <option value="">Select a document set</option>
                     @foreach($sets as $set)
                         <option value="{{ $set->id }}" @selected((string)old('set_id') === (string)$set->id)>
-                            {{ $set->name }} ({{ $set->documentTypes->count() }} documents)
+                            {{ $set->name }} ({{ $set->documentTypes->count() }} documents@if($set->documentTypes->contains(fn ($type) => $type->third_party && $type->third_party_method === 'recommendation')), including online recommendation form@endif)
                         </option>
                     @endforeach
                 </select>

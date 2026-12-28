@@ -8,6 +8,7 @@ use App\Mail\FacultySetStatusMail;
 use App\Models\Faculty;
 use App\Models\FacultyAssignmentDocument;
 use App\Models\FacultyDocumentSet;
+use App\Models\FacultyReferral;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
@@ -32,14 +33,23 @@ class FacultyDocumentNotifications
         bool $sendWithoutMissing = false,
         ?array $documentTypeIds = null,
         ?int $caseId = null,
+        bool $requirementsChanged = false,
     ): bool {
         if (! $faculty->hasUsableUploadLink()) {
             throw new RuntimeException('Cannot send faculty document email without an active upload link.');
         }
         $progress = DocumentProgress::for($faculty, $caseId);
+        $onboarding = $caseId !== null && FacultyReferral::where('case_id', $caseId)->exists();
         $documents = [];
+        $otherPendingRecommenders = [];
         foreach ($progress['assignments'] as $assignmentStatus) {
             foreach ($assignmentStatus['documents'] as $document) {
+                if ($onboarding && $reminder && ! $document['missing'] && $document['third_party_request'] !== null) {
+                    foreach ($document['third_party_request']->invitations->whereNull('revoked_at')
+                        ->filter(fn ($invitation) => $invitation->submitted_at === null || $invitation->reopened) as $invitation) {
+                        $otherPendingRecommenders[$invitation->id] = $invitation->name;
+                    }
+                }
                 if (! $document['missing'] || $document['type']->staff_provided
                     || ($documentTypeIds !== null && ! in_array($document['type']->id, $documentTypeIds))) {
                     continue;
@@ -47,10 +57,21 @@ class FacultyDocumentNotifications
                 $key = $document['type']->id;
                 $sortDate = $assignmentStatus['assignment']->due_date->format('Y-m-d');
                 if (! isset($documents[$key]) || $sortDate < $documents[$key]['sort_date']) {
+                    $thirdParty = $document['third_party_request'];
+                    $pending = $thirdParty?->invitations
+                        ->whereNull('revoked_at')
+                        ->filter(fn ($invitation) => $invitation->submitted_at === null || $invitation->reopened)
+                        ->pluck('name')->values()->all() ?? [];
                     $documents[$key] = [
                         'name' => $document['type']->name,
                         'due_date' => $assignmentStatus['assignment']->due_date->format('M j, Y'),
                         'sort_date' => $sortDate,
+                        'pending_recommenders' => $pending,
+                        'responses_needed' => $thirdParty === null ? null : max(
+                            $document['corrections_pending_count'],
+                            $thirdParty->required_count - $document['third_party_submitted_count'],
+                            0,
+                        ),
                     ];
                 }
             }
@@ -60,14 +81,23 @@ class FacultyDocumentNotifications
         }
         $mailDocuments = array_values(array_map(fn (array $document) => [
             'name' => $document['name'], 'due_date' => $document['due_date'],
+            'pending_recommenders' => $document['pending_recommenders'], 'responses_needed' => $document['responses_needed'],
         ], $documents));
-        Mail::to($faculty->email)->send(new FacultyDocumentsMail(
+        $settings = ! $reminder && $onboarding ? OnboardingSettings::get() : null;
+        $sent = Mail::to($faculty->email)->send(new FacultyDocumentsMail(
             trim($faculty->first_name.' '.$faculty->last_name),
             $faculty->uploadUrl(),
             $faculty->upload_token_expires_at,
             $mailDocuments,
             $reminder,
+            $settings['invitation_subject'] ?? null,
+            $settings['invitation_message'] ?? null,
+            array_values($otherPendingRecommenders),
+            $requirementsChanged,
         ));
+        if (($onboarding || $requirementsChanged) && $sent === null) {
+            throw new RuntimeException('The faculty document email was cancelled before sending.');
+        }
 
         return true;
     }

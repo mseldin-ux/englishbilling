@@ -82,9 +82,13 @@ class EducationController extends Controller
     public function update(Request $request, Student $student)
     {
         $allowed = [...EducationFields::studentFieldNames(), ...EducationFields::educationFieldNames(),
-            'age_counts', 'version', '_token', '_method', '_edit_lock'];
+            'age_counts', 'age_counts_present', 'version', '_token', '_method', '_edit_lock'];
         if ($unknown = array_diff(array_keys($request->all()), $allowed)) {
             throw ValidationException::withMessages(['fields' => 'This form may only change education workspace fields.']);
+        }
+        if ($request->user()->canUseEducationWorkspace()) {
+            $permitted = [...EducationFields::practicumFieldNames(), 'age_counts_present', 'version', '_token', '_method', '_edit_lock'];
+            abort_if(array_diff(array_keys($request->all()), $permitted), 403, 'Education users may only edit practicum information.');
         }
         $data = $request->validate([
             'version' => ['required', 'string'],
@@ -94,19 +98,21 @@ class EducationController extends Controller
             'age_counts.*' => ['required', 'array:age,children_count'],
             'age_counts.*.age' => ['required', 'string', 'max:64'],
             'age_counts.*.children_count' => ['required', 'integer', 'between:0,65535'],
+            'age_counts_present' => ['sometimes', 'accepted'],
         ]);
         $version = $data['version'];
         unset($data['version']);
         $studentData = array_intersect_key($data, array_flip(EducationFields::studentFieldNames()));
         $educationData = array_intersect_key($data, array_flip(EducationFields::educationFieldNames()));
         $ageCounts = $data['age_counts'] ?? [];
+        $updateAgeCounts = array_key_exists('age_counts', $data) || isset($data['age_counts_present']);
 
-        DB::transaction(function () use ($student, $studentData, $educationData, $ageCounts, $version) {
+        DB::transaction(function () use ($student, $studentData, $educationData, $ageCounts, $updateAgeCounts, $version) {
             $updated = StudentEdits::update($student, $studentData, $version);
             $education = StudentEducationField::whereKey($updated->id)->first() ?? new StudentEducationField;
             $education->forceFill(['student_id' => $updated->id, ...$educationData])->save();
-            DB::table('student_practicum_age_counts')->where('student_id', $updated->id)->delete();
-            if ($ageCounts) {
+            if ($updateAgeCounts) {
+                DB::table('student_practicum_age_counts')->where('student_id', $updated->id)->delete();
                 $rows = [];
                 foreach (array_values($ageCounts) as $index => $row) {
                     $rows[] = [
@@ -116,7 +122,9 @@ class EducationController extends Controller
                         'sort_order' => $index,
                     ];
                 }
-                DB::table('student_practicum_age_counts')->insert($rows);
+                if ($rows) {
+                    DB::table('student_practicum_age_counts')->insert($rows);
+                }
             }
         });
 

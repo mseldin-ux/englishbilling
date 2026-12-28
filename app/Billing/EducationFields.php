@@ -6,6 +6,8 @@ use Illuminate\Validation\Rule;
 
 final class EducationFields
 {
+    public const PRACTICUM_GROUP = 'Practicum Information';
+
     public const EDUCATION_LEVELS = [
         'High school/GED', 'Some college', 'Associate degree', "Bachelor's degree",
         "Master's degree", 'Doctoral degree', 'Other',
@@ -55,7 +57,7 @@ final class EducationFields
                 'cgms_coach' => self::field('education', 'CGMS Coach', 'text', 255),
                 'history_of_support_team_changes' => self::field('education', 'History of Support Team Changes', 'textarea'),
             ],
-            'Practicum Information' => [
+            self::PRACTICUM_GROUP => [
                 'practicum_packet_received' => self::field('education', 'Practicum Packet Received', 'checkbox'),
                 'practicum_start_date' => self::field('education', 'Practicum Start Date', 'date'),
                 'anticipated_practicum_completion_date' => self::field('education', 'Anticipated Practicum Completion Date', 'date'),
@@ -87,6 +89,11 @@ final class EducationFields
     public static function educationFieldNames(): array
     {
         return self::namesFor('education');
+    }
+
+    public static function practicumFieldNames(): array
+    {
+        return array_keys(self::groups()[self::PRACTICUM_GROUP]);
     }
 
     public static function studentRules(): array

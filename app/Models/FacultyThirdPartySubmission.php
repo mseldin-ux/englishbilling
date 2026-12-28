@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class FacultyThirdPartySubmission extends Model
 {
@@ -22,5 +23,10 @@ class FacultyThirdPartySubmission extends Model
     public function upload(): BelongsTo
     {
         return $this->belongsTo(FacultyDocumentUpload::class, 'upload_id');
+    }
+
+    public function attachments(): HasMany
+    {
+        return $this->hasMany(FacultyThirdPartySubmissionFile::class, 'submission_id');
     }
 }

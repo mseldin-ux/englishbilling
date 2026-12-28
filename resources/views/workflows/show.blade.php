@@ -6,7 +6,7 @@
 <p class="hint"><a href="{{ route('workflows.index') }}">All workflows</a> | <a href="{{ route('workflows.tasks') }}">My tasks</a></p>
 <details>
     <summary>Stages ({{ count($handlers) }}) and how many learners are at each</summary>
-    <p class="hint">Click ⓘ next to a stage to see what it does, how it is completed, and the templates it uses.</p>
+    <p class="hint">Click ⓘ next to a stage to see what it does and how it is completed@if(auth()->user()->canUseRecordsWorkspace()), and the templates it uses@endif.</p>
     <ol class="stage-list">
         @foreach($handlers as $stageKey => $handler)
             <li><a href="{{ route('workflows.show', [$key, 'stage' => $stageKey, 'status' => 'open']) }}">{{ $handler->title() }}</a>
@@ -29,13 +29,15 @@
         @if($info->fields)
             <ul>@foreach($info->fields as $label)<li>{{ $label }}</li>@endforeach</ul>
         @endif
-        <h4>Templates</h4>
-        @if($info->templates)
-            <ul>@foreach($info->templates as $template)
-                <li><a href="{{ route('templates.edit', $template->key) }}">{{ $template->name }}</a></li>
-            @endforeach</ul>
-        @else
-            <p>None. This stage does not use an editable template.</p>
+        @if(auth()->user()->canUseRecordsWorkspace())
+            <h4>Templates</h4>
+            @if($info->templates)
+                <ul>@foreach($info->templates as $template)
+                    <li><a href="{{ route('templates.edit', $template->key) }}">{{ $template->name }}</a></li>
+                @endforeach</ul>
+            @else
+                <p>None. This stage does not use an editable template.</p>
+            @endif
         @endif
         <div class="dialog-actions"><button type="button" data-stage-info-close>Close</button></div>
     </dialog>

@@ -164,6 +164,8 @@ class UserLevelsTest extends TestCase
                 || str_starts_with($route->getName() ?? '', 'workspace.')
                 || str_starts_with($route->getName() ?? '', 'forms.')
                 || str_starts_with($route->getName() ?? '', 'faculty.')
+                || str_starts_with($route->getName() ?? '', 'faculty-directory.')
+                || str_starts_with($route->getName() ?? '', 'faculty-referrals.')
                 || str_starts_with($route->getName() ?? '', 'templates.')
                 || (str_starts_with($route->getName() ?? '', 'workflows.') && ! in_array('admin', $route->gatherMiddleware(), true))
                 || in_array($route->getName(), ['home', 'logout', 'session.status', 'session.activity'], true)) {
@@ -223,8 +225,10 @@ class UserLevelsTest extends TestCase
             if ($level === 'education') {
                 $this->get('/')->assertOk()->assertSee('Education Workspace');
                 $response = $this->get('/education')->assertOk()
-                    ->assertSee('Student Records')->assertSee('Workflows')
-                    ->assertDontSee('Forms')->assertDontSee('Email Templates')->assertDontSee('Create an AL');
+                    ->assertSee('Student Records')->assertSee('Workflows')->assertSee('Find a List of ALs')
+                    ->assertDontSee('Forms')->assertDontSee('Email Templates')->assertDontSee('Create an AL')
+                    ->assertDontSee('Brief Records View')->assertDontSee('Payment Plans')->assertDontSee('Reports')
+                    ->assertDontSee('Find ALs by Invoice')->assertDontSee('Find ALs by Transaction');
             } else {
                 $this->get('/')->assertRedirect($level === 'records' ? '/records' : '/browse');
                 $response = $this->get($level === 'records' ? '/records' : '/browse')->assertOk();
@@ -266,10 +270,16 @@ class UserLevelsTest extends TestCase
         $student->forceFill(['first_name' => 'Education learner'])->save();
         $this->actingAs(User::factory()->create(['access_level' => 'education']));
         $this->get('/education/'.$student->id.'/edit')->assertOk();
-        $this->get('/workflows')->assertOk();
-        foreach (['/browse', '/records', '/create', '/forms', '/invoice-templates', '/users'] as $url) {
+        $this->get('/workflows')->assertOk()->assertDontSee('Email Templates');
+        $this->get('/workflows/course-completion')->assertOk()->assertDontSee('href="'.route('templates.edit', 'graduate-congratulations').'"', false)
+            ->assertDontSee('<h4>Templates</h4>', false);
+        foreach (['/browse', '/records', '/records/create', '/paymentplans', '/students/'.$student->id.'/schedule',
+            '/email-templates', '/reports', '/create', '/forms', '/invoice-templates', '/users',
+            '/browse?invoice_search=1', '/browse?transaction_search=1'] as $url) {
             $this->get($url)->assertForbidden();
         }
+        $this->post('/students', ['first_name' => 'Not created'])->assertForbidden();
+        $this->patch('/records/'.$student->id, [])->assertForbidden();
         $this->post('/education', ['first_name' => 'Not created'])->assertStatus(405);
         $this->assertDatabaseMissing('students', ['first_name' => 'Not created']);
     }

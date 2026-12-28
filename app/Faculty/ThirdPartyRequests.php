@@ -53,6 +53,7 @@ class ThirdPartyRequests
             'thirdPartyRequest.documentCase.workflowRun', 'thirdPartyRequest.documentType');
         $request = $invitation->thirdPartyRequest;
         if ($request->documentCase->workflowRun?->status !== 'active'
+            || ($request->documentCase->referral !== null && ! in_array($request->documentCase->referral->status, ['collecting', 'corrections'], true))
             || $invitation->revoked_at !== null
             || ($invitation->submitted_at !== null && ! $invitation->reopened)
             || ! $request->documentCase->assignments()

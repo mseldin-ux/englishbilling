@@ -10,8 +10,11 @@ class SecureFacultyPortal
 {
     public function handle(Request $request, Closure $next): Response
     {
-        return $next($request)->header('Referrer-Policy', 'no-referrer')
-            ->header('X-Robots-Tag', 'noindex, nofollow')
-            ->header('Cache-Control', 'private, no-store');
+        $response = $next($request);
+        $response->headers->set('Referrer-Policy', 'no-referrer');
+        $response->headers->set('X-Robots-Tag', 'noindex, nofollow');
+        $response->headers->set('Cache-Control', 'private, no-store');
+
+        return $response;
     }
 }
