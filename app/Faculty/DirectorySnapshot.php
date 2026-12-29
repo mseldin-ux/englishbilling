@@ -108,9 +108,12 @@ class DirectorySnapshot
         return $report;
     }
 
-    public function import(string $path, array $reviewerOverrides = []): array
+    public function import(string $path, array $reviewerOverrides = [], bool $withoutReviewers = false): array
     {
         [$snapshot, $json] = $this->readSnapshot($path);
+        if ($withoutReviewers && $reviewerOverrides !== []) {
+            throw new RuntimeException('Reviewer mappings cannot be combined with importing without reviewers.');
+        }
         $tableNames = array_keys($snapshot['tables']);
         sort($tableNames);
         $expectedTables = self::TABLES;
@@ -141,7 +144,7 @@ class DirectorySnapshot
             }
         }
 
-        return DB::transaction(function () use ($snapshot, $json, $reviewerOverrides) {
+        return DB::transaction(function () use ($snapshot, $json, $reviewerOverrides, $withoutReviewers) {
             $this->intake->lock();
             foreach (self::TABLES as $table) {
                 if (DB::table($table)->exists()) {
@@ -163,6 +166,11 @@ class DirectorySnapshot
                 if (! is_string($email) || trim($email) === '') {
                     throw new RuntimeException('The snapshot has an invalid reviewer account.');
                 }
+                if ($withoutReviewers) {
+                    $reviewers[$id] = null;
+
+                    continue;
+                }
                 if (array_key_exists($id, $reviewerOverrides)) {
                     $reviewers[$id] = (int) $reviewerOverrides[$id];
 
@@ -180,7 +188,7 @@ class DirectorySnapshot
                     throw new RuntimeException('The snapshot has non-workbook sources requiring a separate migration plan.');
                 }
                 if ($source['resolved_by'] !== null) {
-                    if (! isset($reviewers[$source['resolved_by']])) {
+                    if (! array_key_exists($source['resolved_by'], $reviewers)) {
                         throw new RuntimeException('The snapshot is missing a reviewer mapping.');
                     }
                     $source['resolved_by'] = $reviewers[$source['resolved_by']];

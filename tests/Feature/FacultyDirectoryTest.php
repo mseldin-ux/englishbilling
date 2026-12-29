@@ -374,6 +374,40 @@ class FacultyDirectoryTest extends TestCase
         }
     }
 
+    public function test_directory_snapshot_can_explicitly_import_without_reviewer_accounts(): void
+    {
+        $reviewer = User::factory()->create(['email' => 'reviewer@example.test']);
+        $person = FacultyDirectory::create(['name' => 'Example Person']);
+        $source = FacultyDirectorySource::create([
+            'source_key' => 'workbook:test:row:4', 'source_label' => 'Test source', 'state' => 'completed',
+            'directory_id' => $person->id, 'resolved_by' => $reviewer->id, 'resolved_at' => '2026-01-02 12:00:00',
+        ]);
+        $path = sys_get_temp_dir().'/faculty-directory-test-'.bin2hex(random_bytes(12)).'.json';
+        try {
+            app(DirectorySnapshot::class)->export($path);
+            DB::table('faculty_directory_sources')->delete();
+            DB::table('faculty_directory')->delete();
+            $reviewer->delete();
+            $this->artisan('faculty:import-directory-snapshot', [
+                'path' => $path, '--reviewer' => ['1:1'], '--without-reviewers' => true,
+            ])->assertExitCode(1);
+            $this->assertDatabaseCount('faculty_directory', 0);
+            $this->artisan('faculty:import-directory-snapshot', [
+                'path' => $path, '--without-reviewers' => true,
+            ])->expectsOutputToContain('Historical review user links were omitted')->assertSuccessful();
+            $restored = $source->fresh();
+            $this->assertNull($restored->resolved_by);
+            $this->assertSame('completed', $restored->state);
+            $this->assertSame('2026-01-02 12:00:00', $restored->resolved_at->format('Y-m-d H:i:s'));
+            $snapshot = json_decode(file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
+            $this->assertSame($reviewer->id, $snapshot['tables']['faculty_directory_sources'][0]['resolved_by']);
+        } finally {
+            if (is_file($path)) {
+                unlink($path);
+            }
+        }
+    }
+
     public function test_import_preserves_both_workbooks_and_queues_matches_without_duplicates(): void
     {
         $headers = ['A' => 'Faculty Status', 'B' => 'Faculty Name LN, FN', 'J' => 'Education', 'K' => 'Phone',

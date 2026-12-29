@@ -405,6 +405,11 @@ php artisan faculty:import-directory-snapshot /private/path/faculty-directory.js
 Omit `--reviewer` when all reviewer emails match uniquely. The inspection output
 contains user email addresses; treat it as private.
 
+If retaining the reviewer account links is not needed, use
+`--without-reviewers` instead of `--reviewer`. This leaves the imported review
+user references blank but preserves their status and timestamps. The original
+snapshot retains the historical account IDs.
+
 The import refuses nonempty directory tables and runs in a transaction. It
 preserves directory IDs, soft-deleted records, source payloads and review status,
 and maps reviewers by email rather than copying user IDs. Both commands refuse
