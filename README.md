@@ -386,12 +386,24 @@ importing, for example:
 php -r 'echo hash_file("sha256", $argv[1]), PHP_EOL;' /private/path/faculty-directory.json
 ```
 
-Each user who resolved a source must have exactly one destination user with the
-same email address. Then, on the destination:
+Reviewers are matched by email. On the destination, inspect the reviewer
+accounts and, if needed, list destination users:
 
 ```sh
-php artisan faculty:import-directory-snapshot /private/path/faculty-directory.json
+php artisan faculty:inspect-directory-reviewers /private/path/faculty-directory.json --list-users
 ```
+
+If a reviewer email is missing or ambiguous, verify which destination account
+belongs to that person. Supply an explicit source-user-ID:destination-user-ID
+mapping, repeating `--reviewer` for each mismatch. For example, if source user
+12 is destination user 45:
+
+```sh
+php artisan faculty:import-directory-snapshot /private/path/faculty-directory.json --reviewer=12:45
+```
+
+Omit `--reviewer` when all reviewer emails match uniquely. The inspection output
+contains user email addresses; treat it as private.
 
 The import refuses nonempty directory tables and runs in a transaction. It
 preserves directory IDs, soft-deleted records, source payloads and review status,

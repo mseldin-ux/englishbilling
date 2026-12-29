@@ -321,6 +321,52 @@ class FacultyDirectoryTest extends TestCase
             }
             $this->assertDatabaseCount('faculty_directory', 0);
             $this->assertDatabaseCount('faculty_directory_sources', 0);
+            $destination = User::factory()->create(['email' => 'different@example.test']);
+            $this->artisan('faculty:inspect-directory-reviewers', ['path' => $path, '--list-users' => true])
+                ->expectsOutputToContain('missing@example.test')->expectsOutputToContain('different@example.test')->assertExitCode(1);
+            try {
+                $snapshot->import($path, [$reviewer->id => 99999]);
+                $this->fail('A nonexistent destination reviewer must stop the import.');
+            } catch (RuntimeException $exception) {
+                $this->assertStringContainsString('unknown source or destination', $exception->getMessage());
+            }
+            $this->assertDatabaseCount('faculty_directory', 0);
+            $this->artisan('faculty:import-directory-snapshot', [
+                'path' => $path, '--reviewer' => [$reviewer->id.':'.$destination->id],
+            ])->assertSuccessful();
+            $this->assertSame($destination->id, FacultyDirectorySource::firstOrFail()->resolved_by);
+        } finally {
+            if (is_file($path)) {
+                unlink($path);
+            }
+        }
+    }
+
+    public function test_directory_snapshot_requires_an_explicit_mapping_for_ambiguous_reviewer_emails(): void
+    {
+        $reviewer = User::factory()->create(['email' => 'same@example.test']);
+        $person = FacultyDirectory::create(['name' => 'Example Person']);
+        FacultyDirectorySource::create([
+            'source_key' => 'workbook:test:row:3', 'source_label' => 'Test source', 'state' => 'completed',
+            'directory_id' => $person->id, 'resolved_by' => $reviewer->id,
+        ]);
+        $path = sys_get_temp_dir().'/faculty-directory-test-'.bin2hex(random_bytes(12)).'.json';
+        try {
+            $snapshot = app(DirectorySnapshot::class);
+            $snapshot->export($path);
+            DB::table('faculty_directory_sources')->delete();
+            DB::table('faculty_directory')->delete();
+            $second = User::factory()->create(['email' => 'SAME@example.test']);
+            $this->artisan('faculty:inspect-directory-reviewers', ['path' => $path])
+                ->expectsOutputToContain('Ambiguous')->assertExitCode(1);
+            try {
+                $snapshot->import($path);
+                $this->fail('Ambiguous reviewer emails must stop the import.');
+            } catch (RuntimeException $exception) {
+                $this->assertStringContainsString('ambiguous', $exception->getMessage());
+            }
+            $snapshot->import($path, [$reviewer->id => $second->id]);
+            $this->assertSame($second->id, FacultyDirectorySource::firstOrFail()->resolved_by);
         } finally {
             if (is_file($path)) {
                 unlink($path);

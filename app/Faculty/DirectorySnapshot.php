@@ -83,21 +83,34 @@ class DirectorySnapshot
         return $this->summary($snapshot['tables'], $json);
     }
 
-    public function import(string $path): array
+    public function reviewerReport(string $path): array
     {
-        $json = file_get_contents($path);
-        if ($json === false) {
-            throw new RuntimeException('Cannot read snapshot file.');
+        [$snapshot] = $this->readSnapshot($path);
+        $users = DB::table('users')->select('id', 'username', 'email')->get();
+        $report = [];
+        foreach ($snapshot['reviewers'] as $id => $email) {
+            if (! is_string($email) || trim($email) === '') {
+                throw new RuntimeException('The snapshot has an invalid reviewer account.');
+            }
+            $matches = $users->filter(fn ($user) => mb_strtolower(trim((string) $user->email)) === mb_strtolower(trim($email)));
+            $report[] = [
+                'source_id' => $id,
+                'email' => $email,
+                'matches' => $matches->map(fn ($user) => $user->id.' ('.$user->username.')')->implode(', '),
+                'status' => match ($matches->count()) {
+                    0 => 'Missing',
+                    1 => 'Matched',
+                    default => 'Ambiguous',
+                },
+            ];
         }
-        try {
-            $snapshot = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
-        } catch (JsonException $exception) {
-            throw new RuntimeException('The snapshot is not valid JSON.', previous: $exception);
-        }
-        if (! is_array($snapshot) || ($snapshot['format'] ?? null) !== 1 || ! is_array($snapshot['tables'] ?? null)
-            || ! is_array($snapshot['reviewers'] ?? null)) {
-            throw new RuntimeException('The snapshot format is invalid or unsupported.');
-        }
+
+        return $report;
+    }
+
+    public function import(string $path, array $reviewerOverrides = []): array
+    {
+        [$snapshot, $json] = $this->readSnapshot($path);
         $tableNames = array_keys($snapshot['tables']);
         sort($tableNames);
         $expectedTables = self::TABLES;
@@ -128,22 +141,36 @@ class DirectorySnapshot
             }
         }
 
-        return DB::transaction(function () use ($snapshot, $json) {
+        return DB::transaction(function () use ($snapshot, $json, $reviewerOverrides) {
             $this->intake->lock();
             foreach (self::TABLES as $table) {
                 if (DB::table($table)->exists()) {
                     throw new RuntimeException('The destination directory is not empty; no data was imported.');
                 }
             }
-            $users = DB::table('users')->select('id', 'email')->get()->groupBy(fn ($user) => mb_strtolower(trim((string) $user->email)));
+            $allUsers = DB::table('users')->select('id', 'email')->get();
+            $users = $allUsers->groupBy(fn ($user) => mb_strtolower(trim((string) $user->email)));
+            $usersById = $allUsers->keyBy('id');
+            foreach ($reviewerOverrides as $id => $destinationId) {
+                if (! ctype_digit((string) $id) || ! ctype_digit((string) $destinationId)
+                    || (int) $id < 1 || (int) $destinationId < 1
+                    || ! array_key_exists($id, $snapshot['reviewers']) || ! $usersById->has((int) $destinationId)) {
+                    throw new RuntimeException('A reviewer mapping has an unknown source or destination user; no data was imported.');
+                }
+            }
             $reviewers = [];
             foreach ($snapshot['reviewers'] as $id => $email) {
                 if (! is_string($email) || trim($email) === '') {
                     throw new RuntimeException('The snapshot has an invalid reviewer account.');
                 }
+                if (array_key_exists($id, $reviewerOverrides)) {
+                    $reviewers[$id] = (int) $reviewerOverrides[$id];
+
+                    continue;
+                }
                 $matches = $users->get(mb_strtolower(trim($email)), collect());
                 if ($matches->count() !== 1) {
-                    throw new RuntimeException('A reviewer email is missing or ambiguous on the destination; no data was imported.');
+                    throw new RuntimeException('A reviewer email is missing or ambiguous on the destination. Run faculty:inspect-directory-reviewers; no data was imported.');
                 }
                 $reviewers[$id] = $matches->first()->id;
             }
@@ -168,6 +195,25 @@ class DirectorySnapshot
 
             return $this->summary($tables, $json);
         });
+    }
+
+    private function readSnapshot(string $path): array
+    {
+        $json = file_get_contents($path);
+        if ($json === false) {
+            throw new RuntimeException('Cannot read snapshot file.');
+        }
+        try {
+            $snapshot = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+        } catch (JsonException $exception) {
+            throw new RuntimeException('The snapshot is not valid JSON.', previous: $exception);
+        }
+        if (! is_array($snapshot) || ($snapshot['format'] ?? null) !== 1 || ! is_array($snapshot['tables'] ?? null)
+            || ! is_array($snapshot['reviewers'] ?? null)) {
+            throw new RuntimeException('The snapshot format is invalid or unsupported.');
+        }
+
+        return [$snapshot, $json];
     }
 
     private function summary(array $tables, string $json): array
